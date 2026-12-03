@@ -43,10 +43,14 @@ class BillRow {
 }
 
 /// The median tilt of the lines, in degrees (0 when unknown).
+///
+/// ML Kit reports exactly 0 for many short lines (a lone amount), which
+/// would pull the median to 0 on a tilted photo, so exact zeros are ignored.
 double estimateSkew(List<BillLine> lines) {
   final angles = [
     for (final l in lines)
-      if (l.angle != null && l.angle!.abs() <= _maxSkewDegrees) l.angle!,
+      if (l.angle != null && l.angle != 0 && l.angle!.abs() <= _maxSkewDegrees)
+        l.angle!,
   ]..sort();
   if (angles.isEmpty) return 0;
   return angles[angles.length ~/ 2];

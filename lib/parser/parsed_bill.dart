@@ -121,7 +121,12 @@ class SumCheck {
     this.mode,
     this.differencePaise,
     this.note,
+    this.discountInPrices = false,
   });
+
+  /// The discount was already taken off the item prices, so it wasn't
+  /// subtracted again.
+  final bool discountInPrices;
 
   final int? itemsPaise;
   final int taxPaise;
@@ -148,6 +153,7 @@ class SumCheck {
     'roundOff': formatPaise(roundOffPaise),
     'total': totalPaise == null ? null : formatPaise(totalPaise!),
     'mode': mode?.name,
+    if (discountInPrices) 'discountInPrices': true,
     'difference': differencePaise == null
         ? null
         : formatPaise(differencePaise!),

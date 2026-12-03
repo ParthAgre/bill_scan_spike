@@ -59,10 +59,30 @@ String repairDigits(String text) => text.replaceAllMapped(_digitLike, (m) {
   return digits >= 2 ? run.replaceAll(RegExp('[Oo]'), '0') : run;
 });
 
+// "₹140.00" read as "E140.00"/"F140.00", or "Rs140.00" glued: blank the
+// prefix so the amount is not taken as glued to a word.
+final _currencyPrefix = RegExp(
+  r'(?<![A-Za-z])(?:Rs\.?|RS\.?|INR|₹|[EFX])\s?(?=\d[\d,]*\.\d{2}(?!\d))',
+);
+// "43 .69" or "43. 69": a space next to the decimal point.
+final _spacedPoint = RegExp(r'(\d) ?\. ?(\d{2})(?![\d.])');
+// "17-92": the decimal point read as a hyphen. Not inside longer runs such as
+// card or reference numbers ("7254-2612…") or dates ("02-12-26").
+final _hyphenPoint = RegExp(r'(?<![\d\-])(\d{1,6})-(\d{2})(?![\d\-])');
+
+/// Fixes OCR damage around amounts: letter-for-digit errors, a misread
+/// currency sign glued to the number, and a decimal point read as a space or
+/// hyphen.
+String normalizeAmounts(String text) => repairDigits(text)
+    .replaceAllMapped(_currencyPrefix, (m) => ' ' * m.group(0)!.length)
+    .replaceAllMapped(_spacedPoint, (m) => '${m[1]}.${m[2]}')
+    .replaceAllMapped(_hyphenPoint, (m) => '${m[1]}.${m[2]}');
+
 /// Every number in [text], left to right. Percentages ("2.5%") and numbers
-/// glued to letters ("500g", "1kg") are skipped.
+/// glued to letters ("500g", "1kg") are skipped. Positions refer to
+/// [normalizeAmounts] of [text].
 List<NumberToken> findNumbers(String text) {
-  final repaired = repairDigits(text);
+  final repaired = normalizeAmounts(text);
   final tokens = <NumberToken>[];
   for (final m in _number.allMatches(repaired)) {
     final whole = int.parse(m.group(2)!.replaceAll(',', ''));

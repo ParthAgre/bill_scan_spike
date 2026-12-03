@@ -22,70 +22,121 @@ const lowConfidence = 0.5;
 const _merchantRows = 6;
 
 // ---------------------------------------------------------------- keywords
+//
+// Keywords are matched on a "loose" spelling of the row (see [loose]) so that
+// common OCR confusions still match: "Totai", "Anount", "Uaiue", "C6ST".
+// Write patterns in plain lower case; [_kw] converts them the same way.
 
-final _grandTotal = RegExp(r'grand\s*-?\s*tota[l1]', caseSensitive: false);
-final _netAmount = RegExp(
-  r'\bnet\s*(amount|amt|payable|total|bill)\b',
-  caseSensitive: false,
+/// A loose spelling for keyword matching: lower case; inside words that
+/// contain a letter, 0→o 1→l 5→s 6→g 8→b; then i/!/| → l, m → n, v → u.
+/// Every mapping is one character for one, so positions match [text]. "Totai Anount" → "total anount", "C6ST" → "cgst".
+String loose(String text) {
+  final lower = text.toLowerCase().replaceAllMapped(RegExp(r'[a-z0-9]+'), (m) {
+    final t = m.group(0)!;
+    if (!RegExp('[a-z]').hasMatch(t)) return t;
+    return t
+        .replaceAll('0', 'o')
+        .replaceAll('1', 'l')
+        .replaceAll('5', 's')
+        .replaceAll('6', 'g')
+        .replaceAll('8', 'b');
+  });
+  return lower
+      .replaceAll(RegExp('[i!|]'), 'l')
+      .replaceAll('m', 'n')
+      .replaceAll('v', 'u');
+}
+
+/// A keyword pattern in loose spelling (letters only; digits and regex
+/// syntax are left alone).
+RegExp _kw(String pattern) => RegExp(
+  pattern
+      .toLowerCase()
+      .replaceAll('i', 'l')
+      .replaceAll('m', 'n')
+      .replaceAll('v', 'u'),
 );
-final _payable = RegExp(
+
+final _grandTotal = _kw(r'grand\s*-?\s*total');
+final _netAmount = _kw(
+  r'\bnet\s*(amount|amt|payable|total|bill|value|sales\s*value|sale\s*value)\b',
+);
+final _payable = _kw(
   r'(amount|amt)\s*payable|total\s*payable|payable\s*(amount|amt)|\bto\s*pay\b|'
+  r'(amount|amt)\s*paid|total\s*paid|paid\s*(amount|amt)|'
   r'bill\s*(amount|amt|total)|invoice\s*(total|amount|value)|'
   r'total\s*(amount|amt|value|rs|inr)\b|total\s*bill',
-  caseSensitive: false,
 );
-final _totalWord = RegExp(r'\btota[l1]\b', caseSensitive: false);
-final _notTotal = RegExp(
-  r'sub\s*-?\s*tota[l1]|total\s*(qty|quantity|items?|no\.?\b|discount|disc|tax|gst|cgst|sgst|savings?|saved|mrp|weight|wt)|'
+final _totalWord = _kw(r'\btotal\b');
+final _notTotal = _kw(
+  r'sub\s*-?\s*total|total\s*(qty|quantity|items?|no\.?\b|discount|disc|tax|gst|cgst|sgst|savings?|saved|mrp|weight|wt)|'
   r'taxable|you\s*sav|saving',
-  caseSensitive: false,
 );
-final _subtotal = RegExp(
-  r'sub\s*-?\s*tota[l1]|gross\s*(amount|amt|total|value)',
-  caseSensitive: false,
+final _subtotal = _kw(
+  r'sub\s*-?\s*total|gross\s*(amount|amt|total|value|sales?\s*value)',
 );
-final _tax = RegExp(
+final _tax = _kw(
   r'\b(c\s?gst|s\s?gst|i\s?gst|ut\s?gst|gst|vat|cess|service\s*charge|service\s*tax|s\.?\s?c\.?)\b',
-  caseSensitive: false,
 );
-final _notTax = RegExp(
+final _notTax = _kw(
   r'gstin|gst\s*(no|num|reg|in\b)|vat\s*(no|reg|tin)|tin\s*no|incl|inclusive|'
   r'taxable|summary|breakup|break\s*up|details',
-  caseSensitive: false,
 );
-final _discount = RegExp(r'\bdisc(ount|\.|\b)|\bless\b', caseSensitive: false);
-final _notDiscount = RegExp(r'sav(ed|ings?|e)\b|\bmrp\b', caseSensitive: false);
-final _roundOff = RegExp(
+final _discount = _kw(r'\bdisc(ount|\.|\b)|\bless\b');
+final _notDiscount = _kw(r'sav(ed|ings?|e)\b|\bmrp\b');
+final _roundOff = _kw(
   r'round(ed|ing)?\s*-?\s*(off|of)\b|\bround(ing)?\b|\br\.?\s?off\b',
-  caseSensitive: false,
 );
-final _headerWord = RegExp(
+// "Qty: 19", "Items: 18", "No. of items 4": counts, not money.
+final _count = _kw(
+  r'\b(qty|oty|quantity|items?|no\.?\s*of\s*items?)\s*[:.\-]?\s*\d',
+);
+final _headerWord = _kw(
   r'\b(item|items|description|desc|particulars|product|qty|quantity|rate|price|'
-  r'amount|amt|mrp|hsn|sac|uom|s\.?\s?no|sl|sr)\b',
-  caseSensitive: false,
+  r'amount|amt|value|mrp|hsn|sac|uom|s\.?\s?no|sl|sr)\b',
 );
-final _merchantNoise = RegExp(
+final _merchantNoise = _kw(
   r'gstin|gst\b|fssai|\bcin\b|\bpan\b|ph\s*[:.\-]|phone|\bmob|\btel\b|e-?mail|@|www|http|\.com|'
   r'invoice|bill\s*(no|#)|receipt|cash\s*memo|\bdate\b|\btime\b|cashier|counter|'
   r'table|order|token|welcome|thank|\bkot\b|\bpos\b|'
   r'road|\brd\b|nagar|street|\bst\.|marg|lane|chowk|\bpin\b|near|opp|floor|shop\s*no|'
   r'plot|sector|building|complex|\b\d{6}\b',
-  caseSensitive: false,
+);
+// Rows inside the item list that are not item names. (Not the merchant
+// noise: its 6-digit PIN rule would hit HSN codes such as 070920.)
+final _itemNoise = _kw(
+  r'gstin|fssai|phone|\bmob|\btel\b|e-?mail|www|http|\.com|cashier|counter|'
+  r'thank|welcome|\bdate\b|bill\s*(no|#)',
+);
+// Words that mark a business name at the top of a bill.
+final _businessWord = _kw(
+  r'\b(limited|ltd|pvt|llp|&\s*co|and\s*co|enterprises?|stores?|mart|bazaar|'
+  r'super\s*market|supermarket|traders?|restaurant|cafe|hotel|kitchen|bakery|'
+  r'sweets|pharmacy|medicals?|chemists?|hospital|foods?|retail)\.?',
 );
 final _letters = RegExp(r'[A-Za-z]');
 final _leadingSerial = RegExp(r'^\s*\d{1,3}\s*[.)\-:]?\s+(?=\S)');
+// An HSN/SAC code at the start of an item name ("070920 CARROT").
+final _leadingHsn = RegExp(r'^\s*\d{4,8}\s+(?=\S)');
 
 // ------------------------------------------------------------------ parser
 
-enum _Kind { total, subtotal, tax, discount, roundOff, header, other }
+enum _Kind { total, subtotal, tax, discount, roundOff, count, header, other }
 
 class _Row {
-  _Row(this.row) : text = row.text, masked = maskDatesAndTimes(row.text);
+  _Row(this.row)
+    : text = row.text,
+      lo = loose(row.text),
+      masked = normalizeAmounts(maskDatesAndTimes(row.text));
 
   final BillRow row;
   final String text;
 
-  /// [text] with dates and times blanked out.
+  /// [text] in loose spelling, for keywords.
+  final String lo;
+
+  /// [text] with dates and times blanked out and amounts repaired; every
+  /// number position refers to this.
   final String masked;
   _Kind kind = _Kind.other;
 
@@ -116,10 +167,26 @@ ParsedBill parseBill(List<BillLine> lines) {
   // none) up to the first summary row (total, subtotal, tax, discount,
   // round-off).
   final header = rows.indexWhere((r) => r.kind == _Kind.header);
-  final start = header >= 0 ? header + 1 : 0;
+  var start = header >= 0 ? header + 1 : 0;
+  // A column header wrapped onto a second line ("Qty  Value").
+  while (header >= 0 &&
+      start < rows.length &&
+      rows[start].numbers.isEmpty &&
+      _headerWord.hasMatch(rows[start].lo)) {
+    start++;
+  }
+  // Tax lines don't end the list: GST-slab headings ("1) CGST 0.00% SGST
+  // 0.00%") sit between items on many retail bills.
+  const ends = {
+    _Kind.total,
+    _Kind.subtotal,
+    _Kind.discount,
+    _Kind.roundOff,
+    _Kind.count,
+  };
   var end = rows.length;
   for (var i = start; i < rows.length; i++) {
-    if (rows[i].kind != _Kind.other && rows[i].kind != _Kind.header) {
+    if (ends.contains(rows[i].kind)) {
       end = i;
       break;
     }
@@ -129,7 +196,7 @@ ParsedBill parseBill(List<BillLine> lines) {
   final date = _date(rows);
   final items = _items(rows, start, end, hasHeader: header >= 0);
   final summary = rows.sublist(end);
-  final taxes = _taxes(summary);
+  final taxes = _taxes(rows.sublist(start));
   var discount = _single(summary, _Kind.discount, 'discount', positive: true);
   var roundOff = _single(summary, _Kind.roundOff, 'round-off');
   final subtotal = _single(summary, _Kind.subtotal, 'subtotal', positive: true);
@@ -159,14 +226,19 @@ ParsedBill parseBill(List<BillLine> lines) {
     final roOptions = roundOff.found && !_roundOffSigned(summary)
         ? [ro, -ro]
         : [ro];
-    ({TaxMode mode, int diff, int ro})? best;
+    // The discount may already be taken off the item prices (the item
+    // amounts are net; "Gross value" − discount = total).
+    final discOptions = disc > 0 ? [disc, 0] : [0];
+    ({TaxMode mode, int diff, int ro, int disc})? best;
     for (final mode in TaxMode.values) {
-      for (final r in roOptions) {
-        final computed =
-            itemsSum + (mode == TaxMode.added ? taxSum : 0) - disc + r;
-        final diff = t - computed;
-        if (best == null || diff.abs() < best.diff.abs()) {
-          best = (mode: mode, diff: diff, ro: r);
+      for (final d in discOptions) {
+        for (final r in roOptions) {
+          final computed =
+              itemsSum + (mode == TaxMode.added ? taxSum : 0) - d + r;
+          final diff = t - computed;
+          if (best == null || diff.abs() < best.diff.abs()) {
+            best = (mode: mode, diff: diff, ro: r, disc: d);
+          }
         }
       }
     }
@@ -181,9 +253,13 @@ ParsedBill parseBill(List<BillLine> lines) {
       totalPaise: t,
       mode: best!.mode,
       differencePaise: best.diff,
-      note: best.mode == TaxMode.included && taxSum > 0
-          ? 'tax counted as included in item prices'
-          : null,
+      discountInPrices: disc > 0 && best.disc == 0,
+      note: [
+        if (best.mode == TaxMode.included && taxSum > 0)
+          'tax counted as included in item prices',
+        if (disc > 0 && best.disc == 0)
+          'discount already taken off the item prices',
+      ].join('; ').ifEmptyNull,
     );
     if (!check.passed) {
       final reason = 'sum check off by ${formatPaise(best.diff)}';
@@ -193,7 +269,8 @@ ParsedBill parseBill(List<BillLine> lines) {
   }
   if (subtotal.value != null && itemsSum != null) {
     final d = subtotal.value! - itemsSum;
-    if (d.abs() > sumTolerancePaise) {
+    // A gross subtotal may be before the discount.
+    if (d.abs() > sumTolerancePaise && (d - disc).abs() > sumTolerancePaise) {
       itemReasons.add(
         'items add up to ${formatPaise(itemsSum)}, '
         'subtotal says ${formatPaise(subtotal.value!)}',
@@ -216,7 +293,7 @@ ParsedBill parseBill(List<BillLine> lines) {
 }
 
 void _classify(_Row r) {
-  final t = r.text;
+  final t = r.lo;
   if (_grandTotal.hasMatch(t)) {
     r
       ..kind = _Kind.total
@@ -241,6 +318,8 @@ void _classify(_Row r) {
     r
       ..kind = _Kind.total
       ..totalLevel = 4;
+  } else if (_count.hasMatch(t)) {
+    r.kind = _Kind.count;
   } else if (_headerWord.allMatches(t).length >= 2 && !r.hasMoney) {
     r.kind = _Kind.header;
   }
@@ -255,7 +334,7 @@ Field<String> _merchant(List<_Row> rows, int limit) {
     final t = r.text.trim();
     if (r.letterCount < 3) continue;
     if (r.letterCount < t.replaceAll(' ', '').length * 0.5) continue;
-    if (_merchantNoise.hasMatch(t)) continue;
+    if (_merchantNoise.hasMatch(r.lo)) continue;
     if (findDates(t).isNotEmpty) continue;
     candidates.add(r);
   }
@@ -270,9 +349,26 @@ Field<String> _merchant(List<_Row> rows, int limit) {
   double tallest(_Row r) =>
       r.row.lines.map((l) => l.height).reduce((a, b) => a > b ? a : b);
   final large = candidates.where((r) => tallest(r) >= median * 1.3).toList();
-  final pick = large.isNotEmpty ? large.first : candidates.first;
+  // A line with a business word ("Reliance Retail Limited", "… & Co.",
+  // "… Cafe") beats size.
+  final business = candidates.where((r) => _businessWord.hasMatch(r.lo));
+  final pick = business.isNotEmpty
+      ? business.first
+      : large.isNotEmpty
+      ? large.first
+      : candidates.first;
 
-  var field = Field(_clean(pick.text));
+  var name = _clean(pick.text);
+  // Cut OCR noise after the business word ("… Limitedogyo pulat").
+  // (loose() keeps the length, so its match positions fit [name].)
+  final matches = _businessWord.allMatches(loose(name));
+  if (matches.isNotEmpty) {
+    final end = matches.last.end;
+    if (end < name.length && RegExp('[A-Za-z]').hasMatch(name[end])) {
+      name = name.substring(0, end);
+    }
+  }
+  var field = Field(_clean(name));
   if (pick.lowConf) field = field.unsure('low OCR confidence');
   if (large.isEmpty && rows.indexOf(pick) > 1) {
     field = field.unsure('not on the first lines');
@@ -321,24 +417,65 @@ List<BillItem> _items(
   int end, {
   required bool hasHeader,
 }) {
-  // Item rows carry a two-decimal amount (or, under a column header, any
-  // number at the right). Rows with letters and no amount are wrapped names.
+  // Item rows carry an amount. Rows with letters and no amount are names:
+  // either wrapped onto two lines, or split from their numbers when a curved
+  // or tilted bill puts the numbers on a row of their own.
   final entries = <({_Row row, BillItem? item})>[];
   for (var i = start; i < end; i++) {
     final r = rows[i];
-    final item = _item(r, hasHeader: hasHeader);
+    if (r.kind == _Kind.tax) continue; // read by _taxes
+    var item = _item(r, hasHeader: hasHeader);
+    // The row's last number slipped onto a numbers-only row below ("CARROT
+    // 69.00 0.289" + "19.94"): take both rows as one when quantity × rate
+    // then matches and didn't before.
+    if (i + 1 < end &&
+        rows[i + 1].letterCount == 0 &&
+        rows[i + 1].numbers.isNotEmpty &&
+        (item == null || item.ratePaise == null)) {
+      final joined = _Row(BillRow([...r.row.lines, ...rows[i + 1].row.lines]));
+      final both = _item(joined, hasHeader: hasHeader);
+      if (both != null &&
+          both.ratePaise != null &&
+          both.quantityMilli != null) {
+        both.notes.add('amount on the next row');
+        entries.add((row: joined, item: both));
+        i++;
+        continue;
+      }
+    }
     if (item != null) {
       entries.add((row: r, item: item));
-    } else if (r.letterCount >= 2 && !_merchantNoise.hasMatch(r.text)) {
+    } else if (r.letterCount >= 2 &&
+        !_itemNoise.hasMatch(r.lo) &&
+        // GST-slab headings inside the list ("1) CGST 2.5% SGST 2.5%").
+        !_tax.hasMatch(r.lo)) {
       entries.add((row: r, item: null));
     }
   }
 
-  // Join each wrapped-name row to the item right after it when there is one
-  // (name on the first line, numbers on the last), else to the item before.
+  // A numbers-only row takes its name from the name-only row right after it,
+  // else right before it.
+  final used = <int>{};
+  for (var i = 0; i < entries.length; i++) {
+    final item = entries[i].item;
+    if (item == null || item.name.isNotEmpty) continue;
+    for (final j in [i + 1, i - 1]) {
+      if (j < 0 || j >= entries.length || used.contains(j)) continue;
+      if (entries[j].item != null) continue;
+      item.name = _itemName(entries[j].row.text);
+      item.notes.add('name and amounts on separate rows');
+      used.add(j);
+      break;
+    }
+    if (item.name.isEmpty) item.reasons.add('no item name');
+  }
+
+  // Remaining name-only rows are wrapped names: joined to the item right
+  // after them (name first, numbers on the last line), else the one before.
   final items = <BillItem>[];
   String? pending;
   for (var i = 0; i < entries.length; i++) {
+    if (used.contains(i)) continue;
     final e = entries[i];
     if (e.item != null) {
       final item = e.item!;
@@ -350,8 +487,11 @@ List<BillItem> _items(
       items.add(item);
       continue;
     }
-    final text = _clean(e.row.text);
-    final nextIsItem = i + 1 < entries.length && entries[i + 1].item != null;
+    final text = _itemName(e.row.text);
+    final nextIsItem =
+        i + 1 < entries.length &&
+        !used.contains(i + 1) &&
+        entries[i + 1].item != null;
     if (nextIsItem) {
       pending = pending == null ? text : '$pending $text';
     } else if (items.isNotEmpty) {
@@ -362,13 +502,33 @@ List<BillItem> _items(
   return items;
 }
 
+/// An item name without a leading serial number or HSN code.
+String _itemName(String text) =>
+    _clean(text.replaceFirst(_leadingSerial, '').replaceFirst(_leadingHsn, ''));
+
+/// The row's item amount: its rightmost two-decimal number. Under a column
+/// header a whole number at the end of the row also counts ("Tea 2 40"),
+/// but not an HSN code (leading zero or 6+ digits).
+NumberToken? _itemAmount(_Row r, List<NumberToken> nums, bool hasHeader) {
+  final money = nums.where((n) => n.isMoney).toList();
+  if (money.isNotEmpty) return money.last;
+  if (!hasHeader || nums.isEmpty || r.letterCount == 0) return null;
+  final last = nums.last;
+  final digits = last.text.replaceAll(RegExp(r'[^0-9]'), '');
+  final atEnd = r.masked.substring(last.end).trim().isEmpty;
+  if (last.decimals == 0 &&
+      atEnd &&
+      digits.length <= 5 &&
+      !digits.startsWith('0')) {
+    return last;
+  }
+  return null;
+}
+
 BillItem? _item(_Row r, {required bool hasHeader}) {
   final nums = r.numbers;
-  if (nums.isEmpty) return null;
-  final money = nums.where((n) => n.isMoney).toList();
-  if (money.isEmpty && !hasHeader) return null;
-  final amount = money.isNotEmpty ? money.last : nums.last;
-  if (amount.paise <= 0) return null;
+  final amount = _itemAmount(r, nums, hasHeader);
+  if (amount == null || amount.paise <= 0) return null;
 
   // The numeric tail: the run of numbers at the end of the row. The name is
   // everything before it.
@@ -378,9 +538,7 @@ BillItem? _item(_Row r, {required bool hasHeader}) {
     if (between.trim().replaceAll(RegExp(r'[x×*@/|:]'), '').isNotEmpty) break;
     tailStart = nums[k].start;
   }
-  var name = _clean(
-    r.masked.substring(0, tailStart).replaceFirst(_leadingSerial, ''),
-  );
+  final name = _itemName(r.masked.substring(0, tailStart));
   final tail = nums.where((n) => n.start >= tailStart && n != amount).toList()
     // HSN/SAC codes (4–8 digits, no decimals) are not quantities or rates.
     ..removeWhere(
@@ -391,18 +549,24 @@ BillItem? _item(_Row r, {required bool hasHeader}) {
   int? rate;
   final reasons = <String>[];
   final notes = <String>[];
-  // Find quantity × rate = amount among the other numbers (±₹1).
-  for (var a = 0; a < tail.length && qty == null; a++) {
-    for (var b = 0; b < tail.length; b++) {
-      if (a == b) continue;
-      final q = tail[a];
-      final p = tail[b];
-      if (q.milli <= 0 || p.paise <= 0) continue;
-      final product = q.milli * p.paise ~/ 1000;
-      if ((product - amount.paise).abs() <= 100) {
-        qty = q.milli;
-        rate = p.paise;
-        break;
+  int product(NumberToken q, NumberToken p) =>
+      (q.milli * p.paise + 500) ~/ 1000;
+
+  // Quantity × rate = amount. First: a whole or 3-decimal quantity times a
+  // 2-decimal rate, to the paisa (±2 for rounding). Then any pair within 1%.
+  for (final strict in [true, false]) {
+    for (final q in tail) {
+      for (final p in tail) {
+        if (qty != null || identical(q, p) || q.milli <= 0 || p.paise <= 0) {
+          continue;
+        }
+        if (strict && (q.isMoney || !p.isMoney)) continue;
+        final diff = (product(q, p) - amount.paise).abs();
+        final limit = strict ? 2 : (amount.paise ~/ 100).clamp(2, 1 << 30);
+        if (diff <= limit) {
+          qty = q.milli;
+          rate = p.paise;
+        }
       }
     }
   }
@@ -426,10 +590,6 @@ BillItem? _item(_Row r, {required bool hasHeader}) {
     reasons.add('quantity × rate doesn\'t match the amount');
   }
 
-  if (name.isEmpty) {
-    if (r.letterCount == 0) return null; // a stray number, not an item
-    reasons.add('no item name');
-  }
   if (r.lowConf) reasons.add('low OCR confidence');
   return BillItem(
     name: name,
@@ -440,7 +600,6 @@ BillItem? _item(_Row r, {required bool hasHeader}) {
     notes: notes,
   );
 }
-
 // ---------------------------------------------------------- taxes, totals
 
 List<TaxLine> _taxes(List<_Row> summary) {
@@ -448,7 +607,7 @@ List<TaxLine> _taxes(List<_Row> summary) {
   for (final r in summary.where((r) => r.kind == _Kind.tax)) {
     final amount = r.amount;
     if (amount == null || amount.paise <= 0) continue;
-    final label = _taxLabel(_tax.firstMatch(r.text)!.group(1)!);
+    final label = _taxLabel(_tax.firstMatch(r.lo)!.group(1)!);
     // The same line printed twice (summary and breakup table) counts once.
     if (taxes.any((t) => t.label == label && t.amountPaise == amount.paise)) {
       continue;
@@ -473,14 +632,15 @@ List<TaxLine> _taxes(List<_Row> summary) {
 String _taxLabel(String raw) {
   final k = raw.toLowerCase().replaceAll(RegExp(r'[\s.]'), '');
   return switch (k) {
+    // Loose spellings (see [loose]): igst → lgst, vat → uat.
     'cgst' => 'CGST',
     'sgst' => 'SGST',
-    'igst' => 'IGST',
+    'lgst' => 'IGST',
     'utgst' => 'UTGST',
     'gst' => 'GST',
-    'vat' => 'VAT',
+    'uat' => 'VAT',
     'cess' => 'Cess',
-    'servicetax' => 'Service tax',
+    'serulcetax' => 'Service tax',
     _ => 'Service charge',
   };
 }
@@ -540,4 +700,8 @@ Field<int> _findTotal(List<_Row> rows) {
   }
   if (best.first.$3.lowConf) field = field.unsure('low OCR confidence');
   return field;
+}
+
+extension on String {
+  String? get ifEmptyNull => isEmpty ? null : this;
 }

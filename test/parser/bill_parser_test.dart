@@ -275,6 +275,82 @@ void main() {
     expect(bill.total.reasons, contains('low OCR confidence'));
   });
 
+  group('real-bill patterns (hand-built, after the owner\'s first bills)', () {
+    test('supermarket: HSN codes, GST-slab headings, weights, discount in '
+        'prices, OCR-damaged keywords', () {
+      final bill = parseBill(
+        rowsOf([
+          [(20, 'Reilance Retaii Linitedogyo pulat')],
+          [(20, '6STIN- 27AABCR1718E1ZP')],
+          [(20, 'Date 02/12/2026 09.35 58')],
+          [(20, 'HSN Code Iten Descr iption'), (300, 'Net Price  Oty  Jaiue')],
+          [(20, '1) C6ST@0.00% S6ST & 0.00%')],
+          [(20, '070920 DRUMSTICK kg'), (330, '120.00  0.135  16.20')],
+          [(20, '081090 JUJUBE BER KG'), (330, '99.01 0.181  17-92')],
+          [(20, '080112 COCONUT TENDER'), (330, '69.00  1  69.00')],
+          [(20, '2) C6ST 2.50% S6ST 2.50%')],
+          [(20, '120400 GDLIFE FLAX SDS 1006'), (330, '19.33  38.66')],
+          [(20, 'Itens:4  Oty:19'), (430, '141.78')],
+          [(20, 'Gross Saies Uaiue'), (430, '160.00')],
+          [(20, 'Totai DiscOunt'), (430, '18.22')],
+          [(20, 'Totai Anount Paid'), (430, '141.78')],
+        ]),
+      );
+      expect(bill.merchant.value, 'Reilance Retaii Linited');
+      expect(
+        bill.items.map(
+          (i) => (i.name, i.amountPaise, i.quantityMilli, i.ratePaise),
+        ),
+        [
+          ('DRUMSTICK kg', 1620, 135, 12000),
+          ('JUJUBE BER KG', 1792, 181, 9901), // "17-92" read with a hyphen
+          ('COCONUT TENDER', 6900, 1000, 6900),
+          ('GDLIFE FLAX SDS', 3866, 2000, 1933), // pack size "1006" dropped
+        ],
+      );
+      expect(bill.taxes, isEmpty); // the slab headings are not tax lines
+      expect(bill.subtotal.value, 16000);
+      expect(bill.discount.value, 1822);
+      expect(bill.total.value, 14178);
+      expect(bill.sumCheck.passed, isTrue);
+      expect(bill.sumCheck.discountInPrices, isTrue);
+    });
+
+    test('a curved bill: numbers on their own row above or below the name', () {
+      final bill = parseBill(
+        rowsOf([
+          [(20, 'Shop')],
+          [(20, 'Item'), (300, 'Rate  Qty  Amount')],
+          [(330, '48.01  0.347  16.66')],
+          [(20, 'CUCUMBER FRENCH')],
+          [(20, 'CARROT REGULAR kg'), (330, '69.00  0.289')],
+          [(430, '19.94')],
+          [(20, 'Total'), (430, '36.60')],
+        ]),
+      );
+      expect(bill.items.map((i) => (i.name, i.amountPaise)), [
+        ('CUCUMBER FRENCH', 1666),
+        ('CARROT REGULAR kg', 1994),
+      ]);
+      expect(bill.sumCheck.passed, isTrue);
+    });
+
+    test('₹ read as "E" before the total', () {
+      final bill = parseBill(
+        rowsOf([
+          [(20, 'MASKAWALA & Co.')],
+          [(20, 'Item'), (250, 'Qty. Price Amount')],
+          [(20, 'Ginger Tea'), (250, '2 50.00 100.00')],
+          [(20, 'Total Qty: 2'), (300, 'Sub Total 100.00')],
+          [(20, 'Grand Total'), (300, 'E100.00')],
+        ]),
+      );
+      expect(bill.total.value, 10000);
+      expect(bill.subtotal.value, 10000);
+      expect(bill.sumCheck.passed, isTrue);
+    });
+  });
+
   test('nothing recognisable gives missing fields, not a crash', () {
     final bill = parseBill(
       rowsOf([
