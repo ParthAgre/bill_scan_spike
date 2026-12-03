@@ -48,13 +48,25 @@ _Last updated 2026-12-03 15:55 IST._
 
 - **The override works with the Flutter plugin.** Exclude `com.google.mlkit:text-recognition` and add `com.google.android.gms:play-services-mlkit-text-recognition:19.0.1`. The plugin's calls are the same API, so it compiles, and in a release build it reads the same 36 lines. Built with `BILL_SCAN_OCR=unbundled` (its own app id, `…bill_scan_spike.unbundled`, so it installs beside the bundled app).
 - The manifest asks Play services to fetch the module at install time (`com.google.mlkit.vision.DEPENDENCIES = ocr`). The app itself needs no INTERNET permission for this.
-- **First-use download time: not measured yet.** On the emulator the module (`dl-MlkitOcrCommon.optional_264330100800.apk`) was already on the device, so the first read right after a reinstall needed no wait. Play services keeps the module and shares it between apps, even after an uninstall. The app retries for up to 5 minutes while ML Kit says the model is downloading, and records the wait (`model_wait_ms` in `timings.csv`, and on screen).
+- **First-use download time: not measured; the model was already present on both devices.** On the OnePlus 11 the read 15 s after install loaded the module at once (Play services `dl-MlkitOcrCommon.optional_264531100400.apk`, OCR module version 264531001). On the emulator the module (`dl-MlkitOcrCommon.optional_264330100800.apk`) was already on the device, so the first read right after a reinstall needed no wait. Play services keeps the module and shares it between apps, even after an uninstall. The app retries for up to 5 minutes while ML Kit says the model is downloading, and records the wait (`model_wait_ms` in `timings.csv`, and on screen).
   - To measure it, the unbundled APK has to go on a phone that has never had the module. Your phone may already have it, if another app has fetched it.
 
 ### Speed
 
 - **Emulator only** (x86_64, which says nothing about a phone): 1.4–2.3 s cold, 0.4–2.3 s warm, with Gradle builds running alongside.
-- **Phone:** pending. See `docs/SOP.md` §3, which also has the lower-end phone procedure.
+- **Phone:** OnePlus 11 (CPH2447), Android 16, arm64, 16 GB RAM, a top-end phone, so these are best-case figures. Bundled build, 3 Dec 2026, 4 real bills read by the owner:
+
+  | Source | Image | Lines | ms |
+  |---|---|---|---|
+  | Gallery (camera original) | 3120 × 4160 | 110 | 678 (cold) |
+  | Gallery | 900 × 1600 | 8 (read badly) | 181 (warm) |
+  | Gallery | 900 × 1600 | 144 | 477 (warm) |
+  | Scan bill (camera) | 1589 × 2731 | 25 | 387 (cold, after an app restart) |
+
+  - Range: **cold 387–678 ms, warm 181–477 ms**, well under a second.
+  - The bad read was a 900 × 1600 gallery image (likely compressed or forwarded). Its cause can't be checked until it is saved as a fixture.
+  - The unbundled build's first read on the phone was 399 ms cold (test image), with no model wait.
+- **Lower-end phone:** pending. See `docs/SOP.md` §3.
 
 ### Problems found and fixed
 
