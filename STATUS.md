@@ -5,7 +5,7 @@ _Last updated 2026-12-03 17:05 IST._
 ## Snapshot
 
 - **Phase 2** (parser and Parsed tab) is built; awaiting the go-ahead for Phase 3.
-- **Phase 1** (capture, raw reading, size) is built and checked on the Pixel_9 emulator (Android 17, x86_64). **Still open:** speed and the unbundled model's first download on the owner's phone (no phone connected yet).
+- **Phase 1** (capture, raw reading, size) is built and checked on the Pixel_9 emulator (Android 17, x86_64). Phone speed measured on a OnePlus 11 (cold 387–678 ms, warm 181–477 ms). **Still open:** a lower-end phone, and a first model download (the model was already present on both devices).
 - **Set B** is downloaded and verified; listed, not extracted (see "Set B inspection").
 - **Checks** (Flutter 3.44.8 / Dart 3.12.2):
 
