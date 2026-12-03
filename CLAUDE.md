@@ -13,7 +13,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **SDK levels:** `minSdk = flutter.minSdkVersion` (24) and `targetSdk = flutter.targetSdkVersion` (36), the same as coined.
 - **Work is phased** (1: capture, raw OCR, size; 2: parser; 3: accuracy test). Stop after each phase with a report and wait for the owner's go-ahead.
 - **Status:** `STATUS.md` holds the current status, check results and next steps. `docs/SOP.md` is the tester's guide.
-- **Never** read from or write to the coined. repo (`brokd`). Commit locally only; never push.
+- **Never** read from or write to the coined. repo (`brokd`).
+- **Git:** commit to this repo (branch `main`, remote `origin` = github.com/ParthAgre/bill_scan_spike). **The owner does every push; never push.** Before each commit, check that nothing from `bills/`, `device/` or `data/` is staged.
 
 ## Privacy and network
 
