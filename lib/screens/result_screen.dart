@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../models/ocr_result.dart';
 import '../services/app_files.dart';
+import '../services/image_size.dart';
 import '../services/ocr_service.dart';
 
 /// Shows one image with ML Kit's boxes, the recognition time, each line's
@@ -42,7 +42,7 @@ class _ResultScreenState extends State<ResultScreen> {
 
   Future<void> _run() async {
     try {
-      final imageSize = _resolveImageSize();
+      final imageSize = imageProviderSize(_image);
       final ocr = await OcrService.instance.recognize(
         widget.imagePath,
         source: widget.source,
@@ -67,26 +67,6 @@ class _ResultScreenState extends State<ResultScreen> {
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
-  }
-
-  /// The size of the image as Flutter displays it (EXIF orientation applied),
-  /// which is the space the overlay is drawn in.
-  Future<(int, int)?> _resolveImageSize() {
-    final completer = Completer<(int, int)?>();
-    final stream = _image.resolve(ImageConfiguration.empty);
-    late final ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (info, _) {
-        completer.complete((info.image.width, info.image.height));
-        stream.removeListener(listener);
-      },
-      onError: (_, _) {
-        completer.complete(null);
-        stream.removeListener(listener);
-      },
-    );
-    stream.addListener(listener);
-    return completer.future;
   }
 
   Future<void> _saveFixture() async {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_mlkit_document_scanner/google_mlkit_document_scanner.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'screens/batch_screen.dart';
 import 'screens/result_screen.dart';
 
 void main() {
@@ -98,6 +99,18 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: _busy ? null : _pick,
             icon: const Icon(Icons.photo_library),
             label: const Text('Pick from gallery'),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _busy
+                ? null
+                : () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const BatchScreen(),
+                    ),
+                  ),
+            icon: const Icon(Icons.folder_open),
+            label: const Text('Read inbox folder'),
           ),
           const SizedBox(height: 12),
           const OutlinedButton(
