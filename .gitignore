@@ -50,5 +50,6 @@ app.*.map.json
 *.rar
 sets/
 # Files pulled from the phone (bill photos, OCR dumps, timings, reports).
-/device/# Real bill photos and their OCR results (personal; never committed).
+/device/
+# Real bill photos and their OCR results (personal; never committed).
 /bills/
