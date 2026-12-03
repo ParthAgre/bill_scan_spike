@@ -33,17 +33,18 @@ class AppFiles {
     required int lines,
     int? width,
     int? height,
+    int? modelWaitMs,
   }) async {
     final file = File('${(await root()).path}/timings.csv');
     if (!await file.exists()) {
       await file.writeAsString(
-        'time,source,call,cold_or_warm,ms,lines,width,height\n',
+        'time,source,call,cold_or_warm,ms,lines,width,height,model_wait_ms\n',
       );
     }
     final kind = callNumber == 1 ? 'cold' : 'warm';
     await file.writeAsString(
       '${DateTime.now().toIso8601String()},$source,$callNumber,$kind,$ms,'
-      '$lines,${width ?? ''},${height ?? ''}\n',
+      '$lines,${width ?? ''},${height ?? ''},${modelWaitMs ?? ''}\n',
       mode: FileMode.append,
     );
   }

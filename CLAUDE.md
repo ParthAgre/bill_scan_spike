@@ -38,6 +38,7 @@ flutter test
 dart format lib test
 flutter build apk --release                    # signed with the debug key (test builds only)
 "$LOCALAPPDATA/Android/Sdk/build-tools/36.0.0/aapt2.exe" dump permissions build/app/outputs/flutter-apk/app-release.apk
+BILL_SCAN_OCR=unbundled flutter build apk --release   # model via Play services; app id …bill_scan_spike.unbundled
 powershell -ExecutionPolicy Bypass -File tool/size_probe/size_probe.ps1   # size table → build/size_probe/sizes.csv
 cd android && JAVA_HOME="/e/Softwares/Android Studio/jbr" ./gradlew --stop   # free memory after builds
 ```
@@ -59,5 +60,7 @@ cd android && JAVA_HOME="/e/Softwares/Android Studio/jbr" ./gradlew --stop   # f
 - **Kotlin incremental compile fails across drives** (project on E:, pub cache on C:): "Could not close incremental caches". `android/gradle.properties` sets `kotlin.incremental=false`.
 - **R8 full mode broke ML Kit** in release builds: `InputImage.fromFilePath` threw an NPE in vision-common's logger (`zzmj.<init>`). `android/app/proguard-rules.pro` keeps ML Kit, its internal `mlkit_*` packages, datatransport and Firebase components; it also `-dontwarn`s the Chinese/Devanagari/Japanese/Korean recognizers the plugin references as `compileOnly`. Always test recognition on a **release** build after changing dependencies or rules.
 - **PowerShell 5.1 `-Encoding utf8` writes a BOM**, which breaks `build.gradle.kts` (Kotlin DSL: "Unresolved reference 'compilerOptions'"). Write files with the Write tool, or with `New-Object System.Text.UTF8Encoding($false)`.
+- **Unbundled build** (`BILL_SCAN_OCR=unbundled`, read in `android/app/build.gradle.kts`): excludes `com.google.mlkit:text-recognition`, adds `play-services-mlkit-text-recognition`, sets the `com.google.mlkit.vision.DEPENDENCIES` meta-data to `ocr` and the app id to `…unbundled`. `resValue` (app name) needs `buildFeatures { resValues = true }`. Play services keeps the OCR module on the device after uninstall, so the first-download wait can only be measured on a device that never had it.
+- **uiautomator dump hangs** while a progress spinner animates; use `adb exec-out screencap -p` instead.
 - **De-obfuscate release stack traces** with `cmdline-tools/latest/bin/retrace.bat build/app/outputs/mapping/release/mapping.txt trace.txt`.
 - **Photo picker on the emulator** shifts its grid when the "only the photos you select" notice appears; take a fresh UI dump before tapping.

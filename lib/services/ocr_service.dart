@@ -9,6 +9,10 @@ class OcrService {
   OcrService._();
   static final OcrService instance = OcrService._();
 
+  /// How long to keep retrying while Play services downloads the model
+  /// (unbundled builds only).
+  static const modelWaitLimit = Duration(minutes: 5);
+
   final TextRecognizer _recognizer = TextRecognizer(
     script: TextRecognitionScript.latin,
   );
@@ -18,15 +22,37 @@ class OcrService {
   /// Number of recognitions done since the app started.
   int get calls => _calls;
 
+  /// Time spent waiting for the model download on the first successful call
+  /// (unbundled builds); null if no wait was needed.
+  int? modelWaitMs;
+
   Future<OcrResult> recognize(String imagePath, {String? source}) async {
     final input = InputImage.fromFilePath(imagePath);
-    final sw = Stopwatch()..start();
-    final recognized = await _recognizer.processImage(input);
-    sw.stop();
-    _calls++;
+    final waited = Stopwatch()..start();
+    var hadToWait = false;
+    while (true) {
+      final sw = Stopwatch()..start();
+      try {
+        final recognized = await _recognizer.processImage(input);
+        sw.stop();
+        _calls++;
+        if (hadToWait) modelWaitMs = waited.elapsedMilliseconds;
+        return _convert(recognized, sw.elapsedMilliseconds, source);
+      } on PlatformException catch (e) {
+        // Unbundled model not ready yet: "Waiting for the text optional
+        // module to be downloaded. Please wait."
+        final waiting = '${e.message}'.toLowerCase().contains('download');
+        if (!waiting || waited.elapsed > modelWaitLimit) rethrow;
+        hadToWait = true;
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+    }
+  }
+
+  static OcrResult _convert(RecognizedText recognized, int ms, String? source) {
     return OcrResult(
       text: recognized.text,
-      recognitionMs: sw.elapsedMilliseconds,
+      recognitionMs: ms,
       source: source,
       blocks: [
         for (final b in recognized.blocks)

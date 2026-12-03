@@ -56,6 +56,22 @@ Repeat section 3 on the cheapest Android phone available, ideally 3–4 GB RAM w
 - Also note how long the document scanner takes to open the first time (its module may download through Play services), and whether the phone gets noticeably slow or warm.
 - Rough guide: a warm read under about 1.5 s feels fine; over 3 s needs a progress message in coined.
 
+### Unbundled model: first-use download
+
+The unbundled build gets the OCR model from Google Play services instead of carrying it (about 12 MB smaller per phone). It installs as a second app, **Bill scan (unbundled)**.
+
+```bash
+BILL_SCAN_OCR=unbundled flutter build apk --release      # Git Bash
+# PowerShell: $env:BILL_SCAN_OCR='unbundled'; flutter build apk --release; Remove-Item env:BILL_SCAN_OCR
+adb install build/app/outputs/flutter-apk/app-release.apk
+```
+
+Rebuild without the variable afterwards to get the normal (bundled) APK back.
+
+1. Note the time of the install, open the app straight away and read a bill with **Pick from gallery**.
+2. If the model is still downloading, the app waits (up to 5 minutes) and the result screen says "Waited … ms for the model download". The wait is also in `timings.csv` (`model_wait_ms`) of the unbundled app's folder, `/sdcard/Android/data/com.fyntrest.bill_scan_spike.unbundled/files/`.
+3. No wait means the module was already on the phone. Play services shares it between apps and keeps it after uninstall, so the download can only be timed on a phone that has never had it.
+
 ## 4. Getting files off the phone
 
 Everything the app writes is in `/sdcard/Android/data/com.fyntrest.bill_scan_spike/files/`:

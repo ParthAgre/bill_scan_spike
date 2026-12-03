@@ -30,6 +30,10 @@ The release APK is signed with the Android debug key. That is fine for installin
 
 No network: the release app has no INTERNET permission. Nothing is uploaded.
 
+## Unbundled build
+
+`BILL_SCAN_OCR=unbundled flutter build apk --release` builds a variant that gets the OCR model from Google Play services (`play-services-mlkit-text-recognition`) instead of bundling it. It has its own app id (`com.fyntrest.bill_scan_spike.unbundled`), so it installs beside the normal build.
+
 ## Size probe
 
 `tool/size_probe/size_probe.ps1` builds five small apps that differ only in their ML Kit dependencies (empty; + text recognition; + document scanner; unbundled model; + Devanagari) and writes the APK sizes to `build/size_probe/sizes.csv`.

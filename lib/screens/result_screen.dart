@@ -62,6 +62,7 @@ class _ResultScreenState extends State<ResultScreen> {
         lines: result.lines.length,
         width: result.imageWidth,
         height: result.imageHeight,
+        modelWaitMs: call == 1 ? OcrService.instance.modelWaitMs : null,
       );
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -153,6 +154,11 @@ class _ResultScreenState extends State<ResultScreen> {
           ' · average line confidence: '
           '${avgConf == null ? 'n/a' : avgConf.toStringAsFixed(2)}',
         ),
+        if (_callNumber == 1 && OcrService.instance.modelWaitMs != null)
+          Text(
+            'Waited ${OcrService.instance.modelWaitMs} ms for the model '
+            'download (Play services) before this read.',
+          ),
         const SizedBox(height: 8),
         SegmentedButton<bool>(
           segments: const [
