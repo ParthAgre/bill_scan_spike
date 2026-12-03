@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/ocr_result.dart';
+import '../parser/bill_parser.dart';
+import 'parsed_view.dart';
 import '../services/app_files.dart';
 import '../services/image_size.dart';
 import '../services/ocr_service.dart';
@@ -88,28 +90,44 @@ class _ResultScreenState extends State<ResultScreen> {
   @override
   Widget build(BuildContext context) {
     final result = _result;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.source == 'scan' ? 'Scanned bill' : 'Raw photo'),
-        actions: [
-          if (result != null)
-            IconButton(
-              tooltip: 'Save as fixture',
-              icon: const Icon(Icons.save_alt),
-              onPressed: _saveFixture,
-            ),
-        ],
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(widget.source == 'scan' ? 'Scanned bill' : 'Raw photo'),
+          actions: [
+            if (result != null)
+              IconButton(
+                tooltip: 'Save as fixture',
+                icon: const Icon(Icons.save_alt),
+                onPressed: _saveFixture,
+              ),
+          ],
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Parsed'),
+              Tab(text: 'Raw text'),
+            ],
+          ),
+        ),
+        body: _error != null
+            ? Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text('Recognition failed: $_error'),
+              )
+            : result == null
+            ? const Center(child: CircularProgressIndicator())
+            : TabBarView(
+                children: [
+                  ParsedView(bill: _parsed ??= parseBill(billLinesOf(result))),
+                  _body(context, result),
+                ],
+              ),
       ),
-      body: _error != null
-          ? Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text('Recognition failed: $_error'),
-            )
-          : result == null
-          ? const Center(child: CircularProgressIndicator())
-          : _body(context, result),
     );
   }
+
+  ParsedBill? _parsed;
 
   Widget _body(BuildContext context, OcrResult result) {
     final lines = result.lines;
