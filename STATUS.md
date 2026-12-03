@@ -1,11 +1,12 @@
 # Status: bill_scan_spike
 
-_Last updated 2026-12-03 15:55 IST._
+_Last updated 2026-12-03 17:05 IST._
 
 ## Snapshot
 
+- **Phase 2** (parser and Parsed tab) is built; awaiting the go-ahead for Phase 3.
 - **Phase 1** (capture, raw reading, size) is built and checked on the Pixel_9 emulator (Android 17, x86_64). **Still open:** speed and the unbundled model's first download on the owner's phone (no phone connected yet).
-- **Set B download** (Hugging Face `dataset.rar`, 33,165,812,955 bytes) is running into `data/hf/` (git-ignored); about 1 h 50 min at about 4.9 MB/s, started 15:35.
+- **Set B** is downloaded and verified; listed, not extracted (see "Set B inspection").
 - **Checks** (Flutter 3.44.8 / Dart 3.12.2):
 
   | Check | Result |
@@ -73,6 +74,56 @@ _Last updated 2026-12-03 15:55 IST._
 - **R8 full mode broke ML Kit in release builds**: `InputImage.fromFilePath` threw an NPE in vision-common's logger. Fixed with keep rules (`android/app/proguard-rules.pro`). **coined. will need the same rules.**
 - **Kotlin incremental compile fails** with the project on E: and the pub cache on C:. Fixed with `kotlin.incremental=false`.
 - **`resValue` needs `buildFeatures { resValues = true }`** with AGP 9.
+
+## Phase 2 report (parser)
+
+- **`lib/parser/`**, pure Dart (no Flutter or ML Kit imports), copyable into coined.:
+  - `bill_line.dart`: the input type.
+  - `rows.dart`: row rebuilding with skew correction from line angles.
+  - `amounts.dart`: amounts in integer paise.
+  - `dates.dart`: dates, day first.
+  - `bill_parser.dart` and `parsed_bill.dart`: the parser and its output.
+- **Output:** merchant, date, items (name, quantity, rate, amount), tax lines (CGST/SGST/IGST/UTGST/GST/VAT/cess/service charge), discount, round-off, subtotal and total.
+  - Each field has a sure/unsure flag with reasons.
+  - The sum check tries tax added or included, discount subtracted or already in the prices, and either sign of an unsigned round-off. It passes within ₹1.
+- **Screen:** the result screen has a Parsed tab beside Raw text. Unsure fields are highlighted, with the reason in words, and the sum check is spelled out.
+- **Tests:** 31, all passing (`flutter test`; no device, no images). They cover the synthetic bill's real OCR output and hand-built bills for each rule.
+- **First real bills** (the owner's own; photos and OCR in git-ignored `bills/`, never committed; read on the emulator, same ML Kit model):
+
+  | Photo | Result |
+  |---|---|
+  | Supermarket bill, WhatsApp copy (900 × 1600) | Date ✓, total ✓, **all 18 items with qty × rate ✓**, sum check passes to the paisa (discount already in prices). Merchant only approximate ("Reilance Retaii Linited") |
+  | Same bill, sharper photo | Date ✓, total ✓, 16 of 18 items (2 lost to OCR damage), sum check fails by ₹88.97, so it is correctly flagged unsure. Merchant not found |
+  | Café bill (camera) | Everything ✓: merchant, date, 2 items (one name wrapped), subtotal, total (₹ read as "E"), sum check passes |
+  | Card-payment slip fragment | Not a bill (8 lines) |
+
+- **Rules learned from these bills:**
+  - ML Kit reports angle 0 for short lines, so skew comes from non-zero angles only.
+  - Loose keyword spelling ("Totai Anount", "Uaiue", "C6ST").
+  - ₹ read as E/F; a decimal point read as "-" or a space.
+  - HSN codes are never amounts.
+  - Quantity × rate is matched to the paisa.
+  - GST-slab headings and Qty/Items count rows sit inside the item list.
+  - A numbers-only row joins its name row; an amount can slip onto the next row.
+  - The discount may already be in the item prices.
+  - Merchant: a top line with a business word wins.
+
+## Set B (Hugging Face) inspection
+
+- `dataset.rar` downloaded on 3 Dec 2026: 33,165,812,955 bytes. **SHA-256 matches** Hugging Face's (`9eba53d5…a161`).
+- **Listing** (WinRAR `UnRAR l`; nothing extracted yet): 331,973 entries, 51.5 GB unpacked, in `dataset/{receipts,invoice,bank_statement}/output/{images,labels}`.
+  - **No train/validation/test split exists**, unlike the layout the dataset card suggests.
+
+  | Folder | Images | Labels | Unpacked |
+  |---|---|---|---|
+  | receipts | 50,000 JPEG | 50,000 JSON | 5.57 GB + 0.15 GB |
+  | invoice | 50,000 | 50,000 | 7.13 GB + 0.12 GB |
+  | bank_statement | 81,960 (multi-page) | 50,000 | 34.1 GB + 0.9 GB |
+
+- **The receipts are synthetic.** Each label includes the template that drew it (`layout_spec`: font, columns, paper width, date format) and `augmentations_applied` (noise, thermal fade, slight rotation, JPEG quality).
+  - The contents are invented: names, addresses, implausible prices, dates as old as 1990.
+  - Amounts are in rupees, with CGST/SGST/IGST and a discount. Both sample labels add up.
+  - So set B tests parsing across many printed layouts, not real-photo conditions (creases, curvature, phone cameras). Set A remains the deciding test.
 
 ## Next
 
