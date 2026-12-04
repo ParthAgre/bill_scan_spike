@@ -4,7 +4,7 @@ _Last updated 2026-12-04 13:05 IST._
 
 ## Snapshot
 
-- **Phase 3** (accuracy test) is built. Set B (300 Hugging Face receipts) has been run on the emulator. **The verdict waits on set A:** the owner's labelled bills. 2 draft labels are ready to check; 10–20 bills are needed.
+- **Phase 3** (accuracy test) is built. Set B (300 Hugging Face receipts) has been run on the emulator and on the OnePlus 11 (92% totals, 75% items, 227 ms average OCR). **The verdict waits on set A:** the owner's labelled bills. 2 draft labels are ready to check; 10–20 bills are needed.
 - **Phase 2** (parser and Parsed tab) is built.
 - **Phase 1** (capture, raw reading, size) is built and checked on the Pixel_9 emulator (Android 17, x86_64). Phone speed measured on a OnePlus 11 (cold 387–678 ms, warm 181–477 ms). **Still open:** a lower-end phone, and a first model download (the model was already present on both devices).
 - **Set B** is downloaded and verified; listed, not extracted (see "Set B inspection").
@@ -169,18 +169,20 @@ _Last updated 2026-12-04 13:05 IST._
 - **141 of the 300 labels are dated before 2000.** The parser accepts only 2000–2099, so those receipts are left out of the date score.
 - **Test only:** per the owner's rule, nothing was tuned on set B.
 
-**Run on the emulator** (Pixel_9, x86_64, same ML Kit model; 4 Dec 2026, 805 s):
+**Run on the emulator** (Pixel_9, x86_64; 4 Dec 2026, 805 s) and **on the phone** (OnePlus 11, CPH2447, Android 16; 4 Dec 2026, 76 s in all). Same images, labels and parser:
 
-| | Set B (HF sample) |
-|---|---|
-| Total correct | 276 / 300 (**92%**) |
-| Date correct | 117 / 159 (74%); 33 of the 42 misses found no date at all |
-| Merchant correct | 249 / 300 (83%) |
-| Tax lines found | 399 / 600 (67%) |
-| Items read / on the bills | 2,270 / 2,515 |
-| Items with the right amount | 1,894 / 2,515 (**75%**) |
-| Sum check passes | 72 / 300 (24%) |
-| Average OCR time | 2,632 ms (emulator: says nothing about phones) |
+| | Emulator | Phone |
+|---|---|---|
+| Total correct | 276 / 300 (**92%**) | 275 / 300 (**92%**) |
+| Date correct | 117 / 159 (74%); 33 of the 42 misses found no date at all | 118 / 159 (74%) |
+| Merchant correct | 249 / 300 (83%) | 249 / 300 (83%) |
+| Tax lines found | 399 / 600 (67%) | 398 / 600 (66%) |
+| Items read / on the bills | 2,270 / 2,515 | 2,271 / 2,515 |
+| Items with the right amount | 1,894 / 2,515 (**75%**) | 1,889 / 2,515 (**75%**) |
+| Sum check passes | 72 / 300 (24%) | 72 / 300 (24%) |
+| Average OCR time | 2,632 ms (slowest 5,681) | **227 ms** (slowest 395) |
+
+- **Phone vs emulator:** the per-bill misses differ on about 50 receipts by a character or an item (the x86_64 and arm64 ML Kit libraries read some characters differently: receipt_20687's total was read on the emulator but not on the phone; receipt_30685's items were read better on the phone). The figures move by at most 0.2 percentage points. The phone's 227 ms average (warm, after the first image) fits the Phase 1 speed numbers.
 
 - **Total correct by template family:** invoice 96% (102/106), thermal 94% (159/170), "handwritten" 62% (15/24).
 - **Typical misses:**
