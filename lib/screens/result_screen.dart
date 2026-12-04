@@ -81,12 +81,18 @@ class _ResultScreenState extends State<ResultScreen> {
     await File('${dir.path}/$name.json').writeAsString(
       const JsonEncoder.withIndent('  ').convert(result.toJson()),
     );
-    await File(widget.imagePath).copy('${dir.path}/$name.jpg');
+    await _copyImage('${dir.path}/$name.jpg');
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Saved fixtures/$name.json and .jpg')),
     );
   }
+
+  /// Writes a new file rather than using `File.copy`, which keeps the
+  /// source's owner-only mode (the document scanner's output is 0600), so
+  /// adb could not pull the copy. A new file gets the folder's usual mode.
+  Future<void> _copyImage(String to) async =>
+      File(to).writeAsBytes(await File(widget.imagePath).readAsBytes());
 
   /// Copies the image into set A with a draft label from the parser. The
   /// owner corrects the draft on the laptop and saves it as `<id>.json`.
@@ -96,7 +102,7 @@ class _ResultScreenState extends State<ResultScreen> {
     final id = 'bill_${AppFiles.stamp(DateTime.now())}';
     final dir = await AppFiles.sub('sets/A');
     final suffix = widget.source == 'scan' ? '.scan.jpg' : '.jpg';
-    await File(widget.imagePath).copy('${dir.path}/$id$suffix');
+    await _copyImage('${dir.path}/$id$suffix');
     final draft = GroundTruth.draftFrom(
       id,
       _parsed ??= parseBill(billLinesOf(result)),
