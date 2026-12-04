@@ -11,7 +11,7 @@
 # are never committed.
 
 param(
-  [Parameter(Mandatory = $true)][ValidateSet('push', 'pull', 'pushset', 'pullset')][string]$Action,
+  [Parameter(Mandatory = $true, Position = 0)][ValidateSet('push', 'pull', 'pushset', 'pullset')][string]$Action,
   [Parameter(Position = 1)][ValidateSet('A', 'B', '')][string]$Set = '',
   [string]$Serial = ''
 )
