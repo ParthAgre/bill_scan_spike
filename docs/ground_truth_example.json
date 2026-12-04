@@ -1,0 +1,19 @@
+{
+  "_about": "The filled label of test/fixtures/synthetic_bill_ocr.json, a made-up bill (not a real shop).",
+  "merchant": "SHREE GANESH SUPERMART",
+  "date": "2026-12-02",
+  "total": "552.00",
+  "items": [
+    { "name": "Amul Butter 500g", "qty": "1", "rate": "285.00", "amount": "285.00" },
+    { "name": "Tata Salt 1kg", "qty": "2", "rate": "28.00", "amount": "56.00" },
+    { "name": "Fortune Sunflower Oil 1L", "qty": "1", "rate": "165.00", "amount": "165.00" },
+    { "name": "Parle-G Biscuits", "qty": "3", "rate": "10.00", "amount": "30.00" }
+  ],
+  "taxes": [
+    { "label": "CGST", "amount": "13.40" },
+    { "label": "SGST", "amount": "13.40" }
+  ],
+  "discount": "10.00",
+  "round_off": "-0.80",
+  "notes": "Discount printed as -10.00; round-off -0.80."
+}

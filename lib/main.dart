@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'screens/batch_screen.dart';
 import 'screens/result_screen.dart';
+import 'screens/test_run_screen.dart';
 
 void main() {
   runApp(const BillScanSpikeApp());
@@ -113,9 +114,16 @@ class _HomeScreenState extends State<HomeScreen> {
             label: const Text('Read inbox folder'),
           ),
           const SizedBox(height: 12),
-          const OutlinedButton(
-            onPressed: null,
-            child: Text('Test sets (Phase 3)'),
+          OutlinedButton.icon(
+            onPressed: _busy
+                ? null
+                : () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const TestRunScreen(),
+                    ),
+                  ),
+            icon: const Icon(Icons.fact_check),
+            label: const Text('Test sets (accuracy)'),
           ),
           const SizedBox(height: 24),
           const Text(

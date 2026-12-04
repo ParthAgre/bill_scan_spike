@@ -55,6 +55,7 @@ cd android && JAVA_HOME="/e/Softwares/Android Studio/jbr" ./gradlew --stop   # f
 - `lib/services/app_files.dart`: the app's external files folder, `timings.csv`.
 - `lib/screens/result_screen.dart`: image with line/block boxes (`CustomPaint`, scaled from the displayed image's size, EXIF applied), timing, per-line confidence, raw text, "Save as fixture" (JSON + JPEG into `fixtures/`).
 - `lib/parser/` (Phase 2): pure Dart, no Flutter or ML Kit imports. Money is integer paise parsed from strings, never `double` (coined.'s splits use `amountPaise`).
+- `lib/eval/` (Phase 3): labels (`ground_truth.dart`), scoring one bill (`score.dart`), the per-set summary, verdict and markdown report (`report.dart`), and reading a set folder (`test_set.dart`). Test-app only; not for coined. Used by `screens/test_run_screen.dart` on the phone and by `tool/run_eval.dart` on the laptop. Sets live in the app's `sets/<name>/`, on the laptop in `bills/setA/` and `data/sets/B/` (both git-ignored); see `docs/SOP.md` §5–7.
 
 ## Gotchas
 

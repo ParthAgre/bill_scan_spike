@@ -1,0 +1,25 @@
+{
+  "_how": "Copy to <id>.json next to the photo <id>.jpg (and/or <id>.scan.jpg). Write what the paper bill really says. Amounts: rupees as text with 2 decimals, no commas or symbols (\"1234.50\"). Date: \"YYYY-MM-DD\". null when the bill doesn't print it. Keys starting with _ are ignored. See docs/SOP.md section 5.",
+  "merchant": null,
+  "date": null,
+  "total": null,
+  "items": [
+    {
+      "_how": "One per line item, in bill order. qty and rate may be null if not printed; amount is the line's amount.",
+      "name": "",
+      "qty": null,
+      "rate": null,
+      "amount": "0.00"
+    }
+  ],
+  "taxes": [
+    {
+      "_how": "One per tax line: CGST, SGST, IGST, UTGST, GST, VAT, Cess, Service charge. The amount, not the rate.",
+      "label": "CGST",
+      "amount": "0.00"
+    }
+  ],
+  "discount": null,
+  "round_off": null,
+  "notes": null
+}

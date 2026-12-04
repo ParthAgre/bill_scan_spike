@@ -1,6 +1,6 @@
 # SOP: bill_scan_spike
 
-How to install the test app, read bills with it and record the results. Sections for Phase 2 (parser) and Phase 3 (accuracy test, Hugging Face sample) are added when those phases are built.
+How to install the test app, read bills with it, and run the accuracy test (Phase 3) on your own bills (set A) and the Hugging Face sample (set B).
 
 ## 1. Install
 
@@ -29,6 +29,8 @@ The result screen shows:
 - The image with **red line boxes** (or blue block boxes). Each box should sit on its text.
 - **Lines** with ML Kit's confidence (0–1). Below 0.70 is shown in red.
 - **Raw text**, with a Copy button.
+- The **Parsed** tab: merchant, date, total, items, tax lines, discount, round-off and the sum check. A field the parser isn't sure of is highlighted, with the reason written under it.
+- The list icon (top right), **Add to set A**, copies the image into set A with a draft label (see §5).
 - The save icon (top right) stores the result as a **fixture**: a JSON file plus the image, used for the parser's tests. Cover personal details on the bill before you photograph it.
 
 ## 3. Speed test (Phase 1)
@@ -80,4 +82,106 @@ Everything the app writes is in `/sdcard/Android/data/com.fyntrest.bill_scan_spi
 adb pull /sdcard/Android/data/com.fyntrest.bill_scan_spike/files/fixtures device/fixtures
 ```
 
-The `device/` folder is git-ignored, so bill photos are never committed.
+The `device/` folder is git-ignored, so bill photos are never committed. Reports (§7) go to `reports/` in the same folder.
+
+## 5. Set A: your own bills and their labels
+
+Set A decides the result, so it should be **10–20 different printed bills**, from different shops and kinds of shop (supermarket, restaurant, pharmacy, fuel, kirana). Before photographing a bill, cover personal details (name, phone, card or UPI numbers, loyalty IDs). The photos and labels live in `bills/setA/` on the laptop, which is git-ignored and never committed.
+
+**Files.** Each bill gets an id (`bill03`) and:
+
+| File | What |
+|---|---|
+| `bill03.jpg` | A photo of the bill (gallery or camera) |
+| `bill03.scan.jpg` | Optional: the same bill through **Scan bill**, scored as "scan" |
+| `bill03.second.jpg` | Optional: any further photo; every image named `bill03.….jpg` uses the same label |
+| `bill03.json` | The **label**: what the paper bill really says |
+
+**Writing a label.** Copy `docs/ground_truth_template.json` to `bill03.json`; `docs/ground_truth_example.json` is a filled one.
+
+- `merchant`: the shop's name as printed at the top.
+- `date`: `"YYYY-MM-DD"` (a bill printed 03/12/26 is `"2026-12-03"`).
+- `total`: the amount actually paid (Grand Total / Net Amount / Amount Payable).
+- `items`: every line item, in order: `name`, `qty` and `rate` as printed (null if not printed), and `amount`, the line's amount.
+- `taxes`: one entry per tax line (CGST, SGST, IGST, GST, VAT, Cess, Service charge) with its amount.
+- `discount` (a positive amount) and `round_off` (signed: `"-0.80"`), or null.
+- Amounts are text with two decimals, no commas or ₹: `"1234.50"`. A field the bill doesn't print is `null` and is then not scored.
+
+**Drafts save typing.** A draft (`bill03.draft.json`) is the parser's own reading, filled into the label format. **Check every field against the paper bill, fix it, save it as `bill03.json` and delete the draft.** A draft copied without checking makes the parser look better than it is. Drafts are never scored.
+
+- On the phone: open a bill (Scan bill or Pick from gallery), then **Add to set A** (list icon). It saves `bill_<time>.jpg` (or `.scan.jpg`) and a draft into the phone's `sets/A/`. Bring both to the laptop with `tool\bills.ps1 pullset A`.
+- On the laptop, from saved OCR: `dart run tool/draft_labels.dart bills/fixtures/<name>.json --out bills/setA`, then rename the photo to match.
+
+**Push set A to the phone** after adding or fixing labels:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tool\bills.ps1 pushset A
+```
+
+## 6. Set B: the Hugging Face sample
+
+**Source:** [huggingface.co/datasets/devpatel18042004/receipts-invoices-bank-statements](https://huggingface.co/datasets/devpatel18042004/receipts-invoices-bank-statements). **Licence unspecified.** Internal testing in this app only:
+
+- never commit it or anything made from it (`data/` is git-ignored);
+- never put it into coined.;
+- never tune the parser or train anything on it. Set B only measures; parser rules come from set A.
+
+The receipts are **synthetic**: drawn from templates with invented shops, prices and dates (1970–2026), then roughened (noise, blur, fading, slight rotation, JPEG artefacts). They test many printed layouts, not real phone photos.
+
+1. **Disk:** the archive is 33.2 GB; the receipts unpack to 5.7 GB (everything would be 51.5 GB). Check the free space on E: first.
+2. **Download** `dataset.rar` into `data/hf/` and compare its SHA-256 with the one on the Hugging Face file page: `certutil -hashfile data\hf\dataset.rar SHA256`.
+3. **Extract only the receipts** (there is no train/test split), in Git Bash:
+
+   ```bash
+   cd data/hf && mkdir -p extracted
+   "/c/Program Files/WinRAR/UnRAR.exe" x -o+ dataset.rar 'dataset\receipts\*' 'E:\Projects\Fyntrest\bill_scan_spike\data\hf\extracted\'
+   ```
+
+4. **Sample 300** with a fixed seed (the same 300 every time), converting the labels to our format:
+
+   ```bash
+   dart run tool/sample_hf.dart            # defaults: --n 300 --seed 42
+   ```
+
+   It writes `data/sets/B/` (an image and a label per receipt) and `data/sets/B_summary.txt`, which describes the sample: layouts, fonts, roughening, items per bill. Labels dated before 2000 get no date (the parser only accepts 2000–2099), so the date score covers the rest.
+5. **Push** (38 MB): `powershell -ExecutionPolicy Bypass -File tool\bills.ps1 pushset B`
+
+## 7. Run the test and read the report
+
+1. On the phone: **Test sets (accuracy)**. Each folder under `sets/` is listed with its labelled images, images without a label, and labels not used (bad JSON or no matching image). Tick the sets to run.
+2. **Run all.** Every labelled image is read, parsed and compared with its label. Keep the screen on. Expect about 1 s per image on a phone (about 3 s on the emulator).
+3. The result line shows at the top, then the full report, which is also saved as `reports/report_<time>.md`. **Copy** puts it on the clipboard.
+4. Pull everything to the laptop (into git-ignored folders):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tool\bills.ps1 pullset A
+   powershell -ExecutionPolicy Bypass -File tool\bills.ps1 pullset B
+   ```
+
+**Reading the report.** One column per set; set A decides.
+
+| Row | Meaning |
+|---|---|
+| Total correct | The parser's total equals the label's, to the paisa |
+| Date correct | Same day (the time is ignored) |
+| Merchant correct | At least 80% alike after dropping case, spaces and punctuation (OCR slips like "Reilance"), or one name holds the other ("Maskawala Cafe" for "Maskawala Cafe Pvt Ltd") |
+| Tax lines found | Label tax lines found with the same amount and a matching name |
+| Items read / on the bills | Items the parser returned, against items the labels list |
+| Items with the right amount | Label items matched by a parsed item with the same amount. **This is the items % of the pass marks** |
+| Sum check passes | items + tax − discount ± round-off came within ₹1 of the total |
+| Average OCR time | Per image, on the device that ran it (emulator times say nothing about phones) |
+
+**The result line** uses set A only:
+
+- **Full version:** total ≥ 90%, date ≥ 85%, items ≥ 70%.
+- **Reduced version** (total only; the user types the items): total ≥ 90%, items below 70%. Also when total and items pass but the date is below 85%.
+- **Postpone to build 2009:** total below 90%.
+- **Provisional** is added when set A has fewer than 10 bills.
+
+**"What was missed"** lists, per bill, every wrong or missing value in words: the total or date read against the real one, items missed, items read that aren't on the bill, tax lines missed, and a failed sum check.
+
+**Re-scoring on the laptop** without the phone (after a parser change, for example): `pullset` brings each set's `ocr/` folder, then
+
+```bash
+dart run tool/run_eval.dart A=bills/setA B=data/sets/B --out bills/reports/laptop.md
+```

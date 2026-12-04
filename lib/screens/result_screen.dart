@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../eval/ground_truth.dart';
 import '../models/ocr_result.dart';
 import '../parser/bill_parser.dart';
 import 'parsed_view.dart';
@@ -87,6 +88,33 @@ class _ResultScreenState extends State<ResultScreen> {
     );
   }
 
+  /// Copies the image into set A with a draft label from the parser. The
+  /// owner corrects the draft on the laptop and saves it as `<id>.json`.
+  Future<void> _addToSetA() async {
+    final result = _result;
+    if (result == null) return;
+    final id = 'bill_${AppFiles.stamp(DateTime.now())}';
+    final dir = await AppFiles.sub('sets/A');
+    final suffix = widget.source == 'scan' ? '.scan.jpg' : '.jpg';
+    await File(widget.imagePath).copy('${dir.path}/$id$suffix');
+    final draft = GroundTruth.draftFrom(
+      id,
+      _parsed ??= parseBill(billLinesOf(result)),
+    );
+    await File(
+      '${dir.path}/$id.draft.json',
+    ).writeAsString(const JsonEncoder.withIndent('  ').convert(draft.toJson()));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Saved sets/A/$id$suffix and a draft label. Check the draft '
+          'against the paper bill, then save it as $id.json.',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final result = _result;
@@ -96,6 +124,12 @@ class _ResultScreenState extends State<ResultScreen> {
         appBar: AppBar(
           title: Text(widget.source == 'scan' ? 'Scanned bill' : 'Raw photo'),
           actions: [
+            if (result != null)
+              IconButton(
+                tooltip: 'Add to set A',
+                icon: const Icon(Icons.playlist_add),
+                onPressed: _addToSetA,
+              ),
             if (result != null)
               IconButton(
                 tooltip: 'Save as fixture',
