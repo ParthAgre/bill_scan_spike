@@ -1,10 +1,11 @@
 # Status: bill_scan_spike
 
-_Last updated 2026-12-03 17:05 IST._
+_Last updated 2026-12-04 13:05 IST._
 
 ## Snapshot
 
-- **Phase 2** (parser and Parsed tab) is built; awaiting the go-ahead for Phase 3.
+- **Phase 3** (accuracy test) is built. Set B (300 Hugging Face receipts) has been run on the emulator. **The verdict waits on set A:** the owner's labelled bills. 2 draft labels are ready to check; 10–20 bills are needed.
+- **Phase 2** (parser and Parsed tab) is built.
 - **Phase 1** (capture, raw reading, size) is built and checked on the Pixel_9 emulator (Android 17, x86_64). Phone speed measured on a OnePlus 11 (cold 387–678 ms, warm 181–477 ms). **Still open:** a lower-end phone, and a first model download (the model was already present on both devices).
 - **Set B** is downloaded and verified; listed, not extracted (see "Set B inspection").
 - **Checks** (Flutter 3.44.8 / Dart 3.12.2):
@@ -13,7 +14,7 @@ _Last updated 2026-12-03 17:05 IST._
   |---|---|
   | `dart format lib test` | 0 changed |
   | `flutter analyze` | No issues found |
-  | `flutter test` | 1 test, passed (OCR JSON round trip) |
+  | `flutter test` | 49 tests, all passed (OCR JSON, parser, scoring and verdict) |
   | `flutter build apk --release` (bundled and unbundled) | Built |
   | `aapt2 dump permissions` (both builds) | No INTERNET, no ACCESS_NETWORK_STATE, no CAMERA; only Android's internal `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` |
 
@@ -125,8 +126,79 @@ _Last updated 2026-12-03 17:05 IST._
   - Amounts are in rupees, with CGST/SGST/IGST and a discount. Both sample labels add up.
   - So set B tests parsing across many printed layouts, not real-photo conditions (creases, curvature, phone cameras). Set A remains the deciding test.
 
+## Phase 3 report (accuracy test)
+
+### Built
+
+- **Labels:** `docs/ground_truth_template.json`, plus `docs/ground_truth_example.json`, which is filled in for the synthetic bill.
+- **Phone:** the **Test sets** screen runs every labelled image in the chosen `sets/` folders through OCR, the parser and a comparison with its label.
+  - The report has one column per set, the one-line result at the top, and what was missed on each bill.
+  - It is saved as `reports/report_<time>.md`, with a Copy button.
+  - **Add to set A** on the result screen saves the image with a draft label.
+- **Laptop tools:**
+  - `tool/sample_hf.dart` takes the set B sample.
+  - `tool/draft_labels.dart` makes drafts from saved OCR.
+  - `tool/run_eval.dart` re-scores from the OCR the device saved.
+  - `tool/bills.ps1 pushset|pullset A|B` moves sets and reports.
+- **SOP:** §5 set A, §6 set B (source, "licence unspecified"), §7 running the test and reading the report.
+- **Scoring:**
+  - Total and date must match exactly.
+  - Merchant: at least 80% alike, or one name holds the other.
+  - Items are matched by amount. The items % in the pass marks is label items found with the right amount.
+  - Tax lines are matched by amount and name.
+  - Pass marks are applied to set A only. "Provisional" is added below 10 bills.
+  - A case the brief left open (total and items pass, date below 85%) is called Reduced.
+- **Checked by hand:** the synthetic bill against its example label (unit test). Four set B receipts (00003, 00436, 00867, 05022) against their images and OCR rows: every miss in the report is real.
+
+### Set B: the Hugging Face sample
+
+- **Extracted:** `dataset/receipts/` only (50,000 images plus labels, 5.7 GB) into git-ignored `data/hf/extracted/`.
+- **Sampled:** 300 with seed 42, into `data/sets/B/` (38 MB).
+- **All 50,000 labels** add up (items − discount + CGST/SGST/IGST = grand total). Their dates are spread evenly over 1970–2026.
+- **What the sample looks like** (`data/sets/B_summary.txt`):
+  - templates: thermal 170, invoice 106, "handwritten" 24;
+  - shops: pharmacy, restaurant, grocery, bakery, supermarket;
+  - paper: 58/80 mm thermal, long roll, A4;
+  - 10 fonts, mostly monospace;
+  - 4 date formats; 4 column orders;
+  - 8.4 items per bill on average;
+  - CGST + SGST on every receipt;
+  - roughening: JPEG quality 214, rotation 200, noise 151, lighting gradient 130, background 117, blur 101, thermal fade 80;
+  - small images: 268 of 300 under 200 KB, many only about 540 px wide.
+- **Generator defect:** on some templates the totals' amounts are drawn one row below their labels. On receipt_00436, "Discount" sits beside the subtotal's amount and "CGST" beside the discount's. This lowers the tax-line and sum-check figures in a way real bills wouldn't.
+- **141 of the 300 labels are dated before 2000.** The parser accepts only 2000–2099, so those receipts are left out of the date score.
+- **Test only:** per the owner's rule, nothing was tuned on set B.
+
+**Run on the emulator** (Pixel_9, x86_64, same ML Kit model; 4 Dec 2026, 805 s):
+
+| | Set B (HF sample) |
+|---|---|
+| Total correct | 276 / 300 (**92%**) |
+| Date correct | 117 / 159 (74%); 33 of the 42 misses found no date at all |
+| Merchant correct | 249 / 300 (83%) |
+| Tax lines found | 399 / 600 (67%) |
+| Items read / on the bills | 2,270 / 2,515 |
+| Items with the right amount | 1,894 / 2,515 (**75%**) |
+| Sum check passes | 72 / 300 (24%) |
+| Average OCR time | 2,632 ms (emulator: says nothing about phones) |
+
+- **Total correct by template family:** invoice 96% (102/106), thermal 94% (159/170), "handwritten" 62% (15/24).
+- **Typical misses:**
+  - "1" read as "I" in an amount ("INRI981.20");
+  - quantity and rate glued into the name ("4Amul Milk", "Skg");
+  - item lines in tiny print;
+  - amounts drawn a row away from their labels.
+
+### Set A: the owner's bills (decides the result)
+
+- **Not run yet: no checked labels.** In git-ignored `bills/setA/`:
+  - `bill01.jpg` and `bill01.second.jpg`: two photos of the Reliance bill, one label;
+  - `bill02.jpg`: the café bill;
+  - draft labels `bill01.draft.json` and `bill02.draft.json`, made from the parser's own reading. **They must be checked against the paper bills before use.**
+- The card-slip fragment is left out: it isn't a bill.
+
 ## Next
 
-1. Phone: the speed test (SOP §3); the unbundled first-use download timing, if the module isn't already on the phone.
-2. After the download: SHA-256 check, `UnRAR l` listing, folder structure and two receipt labels (Phase 3, step B2), shown before anything is extracted.
-3. Phase 2 (parser) on the owner's go-ahead.
+1. **Owner:** check the 2 drafts against the paper bills and save them as `bill01.json` and `bill02.json`. Add 8–18 more bills (SOP §5). Then `tool\bills.ps1 pushset A` and Run all on the phone (with set B too, for phone timings).
+2. Write the verdict from set A, then the final Phase 3 report.
+3. Still open from Phase 1: a lower-end phone (SOP §3); the first-use download time of the unbundled model.

@@ -121,7 +121,7 @@ class _TestRunScreenState extends State<TestRunScreen> {
     final md = reportMarkdown(
       summaries,
       about: [
-        'Run on the phone: $started, ${took.inSeconds} s in all',
+        'Run on the device: $started, ${took.inSeconds} s in all',
         'Android: ${Platform.operatingSystemVersion}',
         'The first bill of the run may be a cold start (model load)',
         ...notes,
