@@ -182,6 +182,7 @@ _Last updated 2026-12-04 13:05 IST._
 | Sum check passes | 72 / 300 (24%) | 72 / 300 (24%) |
 | Average OCR time | 2,632 ms (slowest 5,681) | **227 ms** (slowest 395) |
 
+- **Second phone** (vivo V2246, MediaTek Dimensity 7200 (MT6886), 8 GB RAM, Android 15; 5 Dec 2026, 56 s in all): total 274/300 (91%), date 115/159 (72%), merchant 253/300 (84%), tax lines 381/600 (64%), items with the right amount 1,891/2,515 (75%), sum check 71/300 (24%), **average OCR 161 ms** (slowest 569). Faster than the OnePlus 11 run, with the same APK; mid-range, so it is not the lower-end phone test.
 - **Phone vs emulator:** the per-bill misses differ on about 50 receipts by a character or an item (the x86_64 and arm64 ML Kit libraries read some characters differently: receipt_20687's total was read on the emulator but not on the phone; receipt_30685's items were read better on the phone). The figures move by at most 0.2 percentage points. The phone's 227 ms average (warm, after the first image) fits the Phase 1 speed numbers.
 
 - **Total correct by template family:** invoice 96% (102/106), thermal 94% (159/170), "handwritten" 62% (15/24).
