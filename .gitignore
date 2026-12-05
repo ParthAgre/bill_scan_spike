@@ -53,3 +53,5 @@ sets/
 /device/
 # Real bill photos and their OCR results (personal; never committed).
 /bills/
+
+/docs/study_prompt.md
