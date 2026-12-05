@@ -34,7 +34,10 @@ Status when written (5 Dec 2026): Phases 1–3 built; set B (synthetic) measured
    - **Add to existing** lists **likely matches** first: same amount within ₹1 and within 3 days of the bill's date, closest first, labelled "Likely match · Same amount, same day". Then the other transactions of the 30 days around the bill.
    - If a likely match exists, the screen **starts on Add to existing with it selected**, so a bill for a UPI payment coined. already logged isn't counted twice. Choosing New transaction then shows a warning.
    - **New transaction** needs a merchant, a date and an amount; its source is "Bill scan".
-5. **Transaction detail** shows the bill.
+5. **Transaction detail** shows the bill, with **Edit bill**.
+6. **Edit bill** opens the same review screen on the saved bill (items, tax lines, discount, round-off, the bill's total, with the live sum check), then saves it back; the card then says "Edited …". It also has **Remove bill** (deletes the photo and items; the transaction stays).
+   - A transaction made **from** the bill (source "Bill scan"): its merchant, amount, date and category are the bill's, so they are edited there too.
+   - A bill on a UPI/SMS transaction: only the bill changes; the payment's own amount, date and merchant never do.
 
 ### Why the sum check fails often, and why editing is the answer
 
@@ -46,6 +49,8 @@ So coined. should save the **amount paid** (right on 9 bills in 10) and treat th
 
 A transaction can carry **one or more bill images**. When the user opens a transaction, its bill is shown on the detail screen if there is one: a thumbnail (tap for full screen, pinch to zoom), the bill's total, its items and tax lines (collapsed: "Show items"), and when it was added. A transaction without a bill says so, and offers to scan one.
 
+**Editing later:** a bill stays editable after it is saved (see §2, step 6). Keep the discount and round-off with the bill, not only items and taxes, or an edited bill can't add up again. Record when it was last edited.
+
 **Ways a bill gets attached:**
 - the review screen's "Add to existing" (above);
 - "Add bill" on a transaction's detail screen: scan or pick, then the same review, already attached to that transaction;
@@ -53,7 +58,7 @@ A transaction can carry **one or more bill images**. When the user opens a trans
 
 **Storage (proposal):**
 - **Images:** copy into coined.'s **app-private** storage (`getApplicationDocumentsDirectory()/bills/<txnId>_<n>.jpg`), never the gallery or shared storage. Write a new file rather than `File.copy`: the scanner's output is owner-only (0600) and `copy` keeps that mode. Consider downscaling to ~1600 px on the long side and JPEG quality ~80 (a phone photo is 1–12 MB; a readable bill needs far less). Make a small thumbnail for lists.
-- **Table** (fit to coined.'s schema): `bill_attachments(id, transaction_id → transactions, image_path, thumb_path, bill_total_paise, merchant_read, bill_date, items_json, taxes_json, parsed_json, created_at)`. Amounts in paise (int), as coined.'s splits already do. `items_json`: `[{name, amount_paise, qty_milli?, rate_paise?}]`.
+- **Table** (fit to coined.'s schema): `bill_attachments(id, transaction_id → transactions, image_path, thumb_path, bill_total_paise, discount_paise, round_off_paise, merchant_read, bill_date, items_json, taxes_json, parsed_json, created_at, edited_at)`. Amounts in paise (int), as coined.'s splits already do. `items_json`: `[{name, amount_paise, qty_milli?, rate_paise?}]`.
 - **Delete** the files with the transaction, and when a bill is removed. Tell the user if a transaction they delete has a bill.
 - **Backup/export:** decide whether bills are included (size), and say so in settings.
 - **Different amounts:** the bill's total may differ from the transaction (tip, split, part payment). Keep both and show a note: "The bill says ₹x; this transaction is ₹y."

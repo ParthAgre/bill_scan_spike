@@ -205,12 +205,14 @@ _Last updated 2026-12-04 13:05 IST._
 - **Built:** `lib/coined_preview/`: after a scan, **Use in coined.** opens a review screen in the coined. look (design system "coined." on Claude: cream/lilac page gradient, navy title, white cards, violet pills).
   - Every field is editable, and the sum check is worked out again after each edit.
   - Save as a `NEW TRANSACTION`, or `ADD TO EXISTING`: same amount within ₹1 and within 3 days is a likely match, chosen by default.
-  - The transaction's detail shows its bill (photo, items, taxes).
+  - The transaction's detail shows its bill (photo, items, taxes), with **Edit bill**: the same review screen on the saved bill, saved back (and **Remove bill**). Editing a bill on a UPI/SMS transaction never changes the payment; a transaction made from the bill changes with it.
   - Mock transactions live in the app's `coined_preview/` folder.
 - **Checked on the emulator:**
   - Petpooja screenshot: merchant corrected by hand, saved as a new transaction.
   - Frullato bill: matched to the sample ₹330 UPI payment on the same day ("Likely match · Same amount, same day"), and the bill added to it.
   - Tests: 61 pass (12 new for the editable bill, matching and the transaction JSON).
+  - Edit bill (emulator): Frullato bill's wrapped names fixed ("Brownie Loaded", "Strawberry Delight"), saved, card shows "Edited". Tests: 67 pass.
+- **OnePlus 11 (5 Dec):** the Petpooja screenshot was saved with **no tax lines** (the owner saw CGST/SGST read wrong); the emulator reads the same image right. Not yet diagnosed from the phone's own OCR (phone disconnected); `sets/P/` on the phone holds the screenshot as a one-bill set to run for that. A tax-row check (taxable amount × rate, see the parser change waiting on the owner's OK) covers the likely causes.
 - **Handoff:** `docs/HANDOFF_COINED.md`: what to copy, the flow, why the sum check fails often (all-or-nothing; save the amount paid, let the user fix items), and the requirement that **transactions carry bill images** shown on the transaction's detail (storage, table, privacy and backup notes).
 
 ## Next

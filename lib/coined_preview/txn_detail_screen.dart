@@ -6,6 +6,7 @@ import 'bill_draft.dart';
 import 'coined_ui.dart';
 import 'ledger.dart';
 import 'ledger_store.dart';
+import 'review_bill_screen.dart';
 
 /// Opens a bill photo full screen, with pinch to zoom.
 void openBillImage(BuildContext context, String path) {
@@ -50,13 +51,30 @@ String formatWhen(DateTime d) {
 
 /// coined.'s transaction detail, with the bill shown on it when one is
 /// attached: the photo (tap for full screen) and the items read from it.
-class TxnDetailScreen extends StatelessWidget {
+class TxnDetailScreen extends StatefulWidget {
   const TxnDetailScreen({super.key, required this.txn, this.banner});
 
   final Txn txn;
 
   /// A one-line confirmation shown at the top (after saving).
   final String? banner;
+
+  @override
+  State<TxnDetailScreen> createState() => _TxnDetailScreenState();
+}
+
+class _TxnDetailScreenState extends State<TxnDetailScreen> {
+  Txn get txn => widget.txn;
+  late String? banner = widget.banner;
+
+  Future<void> _editBill(int index) async {
+    final done = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => ReviewBillScreen.edit(txn: txn, billIndex: index),
+      ),
+    );
+    if (done != null && mounted) setState(() => banner = done);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -120,8 +138,14 @@ class TxnDetailScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: CoinedSpace.s4),
-        for (final b in txn.bills) ...[
-          _BillCard(bill: b, txnAmount: txn.amountPaise),
+        for (var i = 0; i < txn.bills.length; i++) ...[
+          _BillCard(
+            // A new key after each edit, so the card shows the new reading.
+            key: ValueKey('${txn.bills[i].imagePath}${txn.bills[i].editedAt}'),
+            bill: txn.bills[i],
+            txnAmount: txn.amountPaise,
+            onEdit: () => _editBill(i),
+          ),
           const SizedBox(height: CoinedSpace.s3),
         ],
         if (txn.bills.isEmpty)
@@ -168,10 +192,16 @@ class TxnDetailScreen extends StatelessWidget {
 }
 
 class _BillCard extends StatefulWidget {
-  const _BillCard({required this.bill, required this.txnAmount});
+  const _BillCard({
+    super.key,
+    required this.bill,
+    required this.txnAmount,
+    required this.onEdit,
+  });
 
   final BillAttachment bill;
   final int txnAmount;
+  final VoidCallback onEdit;
 
   @override
   State<_BillCard> createState() => _BillCardState();
@@ -228,7 +258,9 @@ class _BillCardState extends State<_BillCard> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Added ${formatWhen(b.addedAt)}',
+                      b.editedAt == null
+                          ? 'Added ${formatWhen(b.addedAt)}'
+                          : 'Edited ${formatWhen(b.editedAt!)}',
                       style: CoinedText.caption,
                     ),
                     const SizedBox(height: CoinedSpace.s1),
@@ -251,36 +283,55 @@ class _BillCardState extends State<_BillCard> {
                   '(a tip, a split or a part payment?).',
             ),
           ],
-          if (b.items.isNotEmpty) ...[
-            const SizedBox(height: CoinedSpace.s2),
-            InkWell(
-              onTap: () => setState(() => _open = !_open),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    Text(
-                      _open ? 'Hide items' : 'Show items',
-                      style: CoinedText.body.copyWith(
-                        color: CoinedColors.violet,
-                        fontWeight: FontWeight.w700,
-                      ),
+          const SizedBox(height: CoinedSpace.s2),
+          Row(
+            children: [
+              if (b.items.isNotEmpty)
+                InkWell(
+                  onTap: () => setState(() => _open = !_open),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        Text(
+                          _open ? 'Hide items' : 'Show items',
+                          style: CoinedText.body.copyWith(
+                            color: CoinedColors.violet,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Icon(
+                          _open
+                              ? Icons.expand_less_rounded
+                              : Icons.expand_more_rounded,
+                          color: CoinedColors.violet,
+                          size: 20,
+                        ),
+                      ],
                     ),
-                    Icon(
-                      _open
-                          ? Icons.expand_less_rounded
-                          : Icons.expand_more_rounded,
-                      color: CoinedColors.violet,
-                      size: 20,
-                    ),
-                  ],
+                  ),
                 ),
+              const Spacer(),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: CoinedColors.violet,
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: widget.onEdit,
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Edit bill'),
               ),
-            ),
+            ],
+          ),
+          if (b.items.isNotEmpty) ...[
             if (_open) ...[
               for (final i in b.items) _line(i.name, i.amountPaise),
               for (final t in b.taxes)
                 _line(t.label, t.amountPaise, soft: true),
+              if (b.discountPaise != 0)
+                _line('Discount', -b.discountPaise, soft: true),
+              if (b.roundOffPaise != 0)
+                _line('Round-off', b.roundOffPaise, soft: true),
             ],
           ],
         ],

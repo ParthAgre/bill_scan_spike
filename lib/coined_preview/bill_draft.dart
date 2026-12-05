@@ -3,6 +3,7 @@
 // that is worked out again after each edit.
 
 import '../parser/bill_parser.dart';
+import 'ledger.dart';
 
 class DraftItem {
   DraftItem({required this.name, required this.amountPaise, this.unsure});
@@ -99,6 +100,24 @@ class BillDraft {
       },
     );
   }
+
+  /// A bill already on a transaction, opened again to edit. Merchant and
+  /// date come from the transaction.
+  factory BillDraft.fromAttachment(BillAttachment b, Txn txn) => BillDraft(
+    merchant: txn.merchant,
+    date: txn.at,
+    totalPaise: b.totalPaise ?? txn.amountPaise,
+    items: [
+      for (final i in b.items)
+        DraftItem(name: i.name, amountPaise: i.amountPaise),
+    ],
+    taxes: [
+      for (final t in b.taxes)
+        DraftTax(label: t.label, amountPaise: t.amountPaise),
+    ],
+    discountPaise: b.discountPaise,
+    roundOffPaise: b.roundOffPaise,
+  );
 
   String merchant;
   DateTime? date;

@@ -53,6 +53,20 @@ class LedgerStore {
     await _save();
   }
 
+  /// Replaces bill [index] of [txn] after the user edited it.
+  Future<void> updateBill(Txn txn, int index, BillAttachment bill) async {
+    txn.bills[index] = bill;
+    await _save();
+  }
+
+  /// Takes bill [index] off [txn] and deletes its photo.
+  Future<void> removeBill(Txn txn, int index) async {
+    final b = txn.bills.removeAt(index);
+    final f = File(b.imagePath);
+    if (await f.exists()) await f.delete();
+    await _save();
+  }
+
   Future<Txn> add(Txn txn) async {
     (await load()).add(txn);
     await _save();

@@ -132,12 +132,49 @@ void main() {
           items: [(name: 'Brownie Loaded', amountPaise: 14000)],
           taxes: [(label: 'CGST', amountPaise: 100)],
           totalPaise: 33000,
+          roundOffPaise: -20,
+          editedAt: DateTime(2026, 12, 6),
         ),
       );
     final back = Txn.fromJson(t.toJson());
+    expect(back.bills.single.roundOffPaise, -20);
+    expect(back.bills.single.discountPaise, 0);
+    expect(back.bills.single.editedAt, DateTime(2026, 12, 6));
     expect(back.bills.single.imagePath, '/x/t1_1.jpg');
     expect(back.bills.single.items.single.name, 'Brownie Loaded');
     expect(back.bills.single.taxes.single.amountPaise, 100);
     expect(back.bills.single.totalPaise, 33000);
+  });
+
+  test('a bill saved before round-off was kept still reads', () {
+    final b = BillAttachment.fromJson({
+      'image': '/x/a.jpg',
+      'addedAt': '2026-12-05T17:37:38.511123',
+      'items': [],
+      'taxes': [],
+      'totalPaise': 129200,
+    });
+    expect(b.roundOffPaise, 0);
+    expect(b.editedAt, isNull);
+  });
+
+  test('editing a saved bill: the draft adds up as it was saved', () {
+    final t = txn('t1', 129200, DateTime(2026, 12, 4, 21, 31));
+    final b = BillAttachment(
+      imagePath: '/x/t1_1.jpg',
+      addedAt: DateTime(2026, 12, 5),
+      items: [(name: 'Food', amountPaise: 123000)],
+      taxes: [
+        (label: 'CGST', amountPaise: 3075),
+        (label: 'SGST', amountPaise: 3075),
+      ],
+      totalPaise: 129200,
+      roundOffPaise: 50,
+    );
+    final d = BillDraft.fromAttachment(b, t);
+    expect(d.merchant, 't1');
+    expect(d.date, DateTime(2026, 12, 4, 21, 31));
+    expect(d.check.passed, isTrue);
+    expect(d.unsure, isEmpty);
   });
 }

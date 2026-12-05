@@ -12,15 +12,31 @@ import 'txn_detail_screen.dart';
 /// What coined. would show after a bill is scanned: the parser's reading,
 /// every field editable, a sum check that follows the edits, then either a
 /// new transaction or the bill attached to one coined. already has.
+///
+/// [ReviewBillScreen.edit] opens a bill already on a transaction again: the
+/// same fields and sum check, saved back onto that transaction.
 class ReviewBillScreen extends StatefulWidget {
   const ReviewBillScreen({
     super.key,
-    required this.bill,
+    required ParsedBill this.bill,
     required this.imagePath,
-  });
+  }) : txn = null,
+       billIndex = 0;
 
-  final ParsedBill bill;
+  ReviewBillScreen.edit({
+    super.key,
+    required Txn this.txn,
+    required this.billIndex,
+  }) : bill = null,
+       imagePath = txn.bills[billIndex].imagePath;
+
+  /// The parser's reading (a new scan); null when editing.
+  final ParsedBill? bill;
   final String imagePath;
+
+  /// When editing: the transaction and which of its bills.
+  final Txn? txn;
+  final int billIndex;
 
   @override
   State<ReviewBillScreen> createState() => _ReviewBillScreenState();
@@ -41,7 +57,19 @@ String _plain(int paise) {
 }
 
 class _ReviewBillScreenState extends State<ReviewBillScreen> {
-  late final BillDraft _draft = BillDraft.fromParsed(widget.bill);
+  bool get _editing => widget.txn != null;
+
+  /// Editing a bill on a transaction that came from a bill scan: the
+  /// transaction's details are the bill's, so they can be edited too. A UPI
+  /// or SMS transaction keeps its own merchant, amount and date.
+  bool get _ownsTxn => widget.txn?.source == 'Bill scan';
+
+  late final BillDraft _draft = _editing
+      ? BillDraft.fromAttachment(
+          widget.txn!.bills[widget.billIndex],
+          widget.txn!,
+        )
+      : BillDraft.fromParsed(widget.bill!);
   late final _merchant = TextEditingController(text: _draft.merchant);
   late final _total = TextEditingController(
     text: _draft.totalPaise == null ? '' : _plain(_draft.totalPaise!),
@@ -59,7 +87,7 @@ class _ReviewBillScreenState extends State<ReviewBillScreen> {
     text: _draft.roundOffPaise == 0 ? '' : _plain(_draft.roundOffPaise),
   );
 
-  late String _category = _guessCategory();
+  late String _category = widget.txn?.category ?? _guessCategory();
   int _mode = 0; // 0 new transaction, 1 add to existing
   List<TxnMatch>? _matches;
   String? _chosenId;
@@ -68,7 +96,7 @@ class _ReviewBillScreenState extends State<ReviewBillScreen> {
   @override
   void initState() {
     super.initState();
-    _loadMatches();
+    if (!_editing) _loadMatches();
   }
 
   Future<void> _loadMatches() async {
@@ -178,6 +206,7 @@ class _ReviewBillScreenState extends State<ReviewBillScreen> {
   }
 
   Future<void> _refreshMatches() async {
+    if (_editing) return;
     final txns = await LedgerStore.instance.load();
     setState(() {
       _matches = rankMatches(
@@ -189,9 +218,13 @@ class _ReviewBillScreenState extends State<ReviewBillScreen> {
   }
 
   BillAttachment Function(String) get _attachment =>
-      (path) => BillAttachment(
+      (path) => _billFrom(path, DateTime.now());
+
+  BillAttachment _billFrom(String path, DateTime addedAt, {DateTime? edited}) =>
+      BillAttachment(
         imagePath: path,
-        addedAt: DateTime.now(),
+        addedAt: addedAt,
+        editedAt: edited,
         items: [
           for (final i in _draft.items)
             (name: i.name, amountPaise: i.amountPaise),
@@ -201,7 +234,57 @@ class _ReviewBillScreenState extends State<ReviewBillScreen> {
             (label: t.label, amountPaise: t.amountPaise),
         ],
         totalPaise: _draft.totalPaise,
+        discountPaise: _draft.discountPaise,
+        roundOffPaise: _draft.roundOffPaise,
       );
+
+  Future<void> _saveEdit() async {
+    _sync();
+    setState(() => _saving = true);
+    final txn = widget.txn!;
+    final old = txn.bills[widget.billIndex];
+    if (_ownsTxn) {
+      txn
+        ..merchant = _draft.merchant.trim()
+        ..amountPaise = _draft.totalPaise!
+        ..at = _draft.date!
+        ..category = _category;
+    }
+    await LedgerStore.instance.updateBill(
+      txn,
+      widget.billIndex,
+      _billFrom(old.imagePath, old.addedAt, edited: DateTime.now()),
+    );
+    if (mounted) Navigator.of(context).pop('Bill updated.');
+  }
+
+  Future<void> _removeBill() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Remove this bill?'),
+        content: Text(
+          _ownsTxn
+              ? 'The photo and the items are deleted. The transaction stays.'
+              : 'The photo and the items are deleted from this transaction. '
+                    'The transaction itself stays as it is.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Keep bill'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Remove bill'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await LedgerStore.instance.removeBill(widget.txn!, widget.billIndex);
+    if (mounted) Navigator.of(context).pop('Bill removed.');
+  }
 
   Future<void> _save() async {
     _sync();
@@ -240,6 +323,7 @@ class _ReviewBillScreenState extends State<ReviewBillScreen> {
   Widget build(BuildContext context) {
     final check = _draft.check;
     final missing = _draft.missing;
+    if (_editing) return _editBuild(check, missing);
     final canSave =
         !_saving && (_mode == 0 ? missing.isEmpty : _chosenId != null);
     return CoinedPage(
@@ -253,52 +337,7 @@ class _ReviewBillScreenState extends State<ReviewBillScreen> {
         _billHeader(check),
         const SizedBox(height: CoinedSpace.s6),
         _sectionTitle('Details'),
-        CoinedCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CoinedField(
-                label: 'Merchant',
-                controller: _merchant,
-                unsure: _draft.unsure['merchant'],
-                onChanged: (_) => _edited('merchant'),
-              ),
-              const SizedBox(height: CoinedSpace.s3),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: CoinedField(
-                      label: 'Amount paid',
-                      controller: _total,
-                      prefix: '₹ ',
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      unsure: _draft.unsure['total'],
-                      onChanged: (_) {
-                        _edited('total');
-                        _refreshMatches();
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: CoinedSpace.s3),
-                  Expanded(child: _dateField()),
-                ],
-              ),
-              const SizedBox(height: CoinedSpace.s4),
-              const Text('Category', style: CoinedText.label),
-              const SizedBox(height: CoinedSpace.s2),
-              Wrap(
-                spacing: CoinedSpace.s2,
-                runSpacing: CoinedSpace.s2,
-                children: [
-                  for (final c in CoinedCategory.all) _categoryChip(c),
-                ],
-              ),
-            ],
-          ),
-        ),
+        _detailsCard(),
         const SizedBox(height: CoinedSpace.s6),
         _sectionTitle('On the bill'),
         _itemsCard(),
@@ -314,6 +353,108 @@ class _ReviewBillScreenState extends State<ReviewBillScreen> {
         const SizedBox(height: CoinedSpace.s3),
         if (_mode == 0) _newTxnNote(missing) else ..._matchList(),
       ],
+    );
+  }
+
+  Widget _editBuild(DraftCheck check, List<String> missing) {
+    final canSave = !_saving && (!_ownsTxn || missing.isEmpty);
+    return CoinedPage(
+      title: 'Edit bill',
+      subtitle: _ownsTxn
+          ? 'Fix what was read. The transaction changes with it.'
+          : 'Fix what was read. The ${widget.txn!.source.split(' ').first} '
+                'payment itself stays as it is.',
+      bottom: CoinedButton(
+        label: 'Save changes',
+        onPressed: canSave ? _saveEdit : null,
+      ),
+      children: [
+        _billHeader(check),
+        const SizedBox(height: CoinedSpace.s6),
+        _sectionTitle('Details'),
+        if (_ownsTxn)
+          _detailsCard()
+        else
+          CoinedCard(
+            child: CoinedField(
+              label: 'Total on the bill',
+              controller: _total,
+              prefix: '₹ ',
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onChanged: (_) => _edited('total'),
+            ),
+          ),
+        if (_ownsTxn && missing.isNotEmpty) ...[
+          const SizedBox(height: CoinedSpace.s2),
+          CoinedNotice(
+            icon: Icons.info_outline_rounded,
+            text: 'Add the ${missing.join(' and ')} to save.',
+          ),
+        ],
+        const SizedBox(height: CoinedSpace.s6),
+        _sectionTitle('On the bill'),
+        _itemsCard(),
+        const SizedBox(height: CoinedSpace.s3),
+        _checkPanel(check),
+        const SizedBox(height: CoinedSpace.s4),
+        Center(
+          child: TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: CoinedColors.inkSoft),
+            onPressed: _saving ? null : _removeBill,
+            icon: const Icon(Icons.delete_outline_rounded, size: 18),
+            label: const Text('Remove bill from this transaction'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _detailsCard() {
+    return CoinedCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CoinedField(
+            label: 'Merchant',
+            controller: _merchant,
+            unsure: _draft.unsure['merchant'],
+            onChanged: (_) => _edited('merchant'),
+          ),
+          const SizedBox(height: CoinedSpace.s3),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: CoinedField(
+                  label: 'Amount paid',
+                  controller: _total,
+                  prefix: '₹ ',
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  unsure: _draft.unsure['total'],
+                  onChanged: (_) {
+                    _edited('total');
+                    _refreshMatches();
+                  },
+                ),
+              ),
+              const SizedBox(width: CoinedSpace.s3),
+              Expanded(child: _dateField()),
+            ],
+          ),
+          const SizedBox(height: CoinedSpace.s4),
+          const Text('Category', style: CoinedText.label),
+          const SizedBox(height: CoinedSpace.s2),
+          Wrap(
+            spacing: CoinedSpace.s2,
+            runSpacing: CoinedSpace.s2,
+            children: [for (final c in CoinedCategory.all) _categoryChip(c)],
+          ),
+        ],
+      ),
     );
   }
 
@@ -361,7 +502,9 @@ class _ReviewBillScreenState extends State<ReviewBillScreen> {
                 ),
                 const SizedBox(height: CoinedSpace.s1),
                 Text(
-                  _draft.unsure.isEmpty && check.passed
+                  _editing
+                      ? 'Tap the photo to compare.'
+                      : _draft.unsure.isEmpty && check.passed
                       ? 'Read and adds up. Tap the photo to compare.'
                       : 'Fields in yellow need a look. Tap the photo to compare.',
                   style: CoinedText.caption,
@@ -478,7 +621,7 @@ class _ReviewBillScreenState extends State<ReviewBillScreen> {
   }
 
   Widget _itemsCard() {
-    final parserItems = widget.bill.items;
+    final parserItems = widget.bill?.items ?? const [];
     return CoinedCard(
       padding: const EdgeInsets.fromLTRB(
         CoinedSpace.s4,

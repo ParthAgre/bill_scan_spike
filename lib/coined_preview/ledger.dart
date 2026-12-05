@@ -9,6 +9,9 @@ class BillAttachment {
     this.items = const [],
     this.taxes = const [],
     this.totalPaise,
+    this.discountPaise = 0,
+    this.roundOffPaise = 0,
+    this.editedAt,
   });
 
   factory BillAttachment.fromJson(Map<String, dynamic> j) => BillAttachment(
@@ -23,6 +26,11 @@ class BillAttachment {
         (label: t['label'] as String, amountPaise: t['amountPaise'] as int),
     ],
     totalPaise: j['totalPaise'] as int?,
+    discountPaise: j['discountPaise'] as int? ?? 0,
+    roundOffPaise: j['roundOffPaise'] as int? ?? 0,
+    editedAt: j['editedAt'] == null
+        ? null
+        : DateTime.parse(j['editedAt'] as String),
   );
 
   /// The photo, copied into the app's own folder (never the gallery).
@@ -35,6 +43,13 @@ class BillAttachment {
   /// amount, e.g. a tip or a split).
   final int? totalPaise;
 
+  /// Kept so the bill still adds up when it is opened again to edit.
+  final int discountPaise;
+  final int roundOffPaise;
+
+  /// When the user last changed what was read (null: never).
+  final DateTime? editedAt;
+
   Map<String, dynamic> toJson() => {
     'image': imagePath,
     'addedAt': addedAt.toIso8601String(),
@@ -45,6 +60,9 @@ class BillAttachment {
       for (final t in taxes) {'label': t.label, 'amountPaise': t.amountPaise},
     ],
     'totalPaise': totalPaise,
+    'discountPaise': discountPaise,
+    'roundOffPaise': roundOffPaise,
+    if (editedAt != null) 'editedAt': editedAt!.toIso8601String(),
   };
 }
 
