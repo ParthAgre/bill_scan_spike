@@ -58,6 +58,9 @@ switch ($Action) {
     $files | Copy-Item -Destination $stage
     & adb @adb push "$stage\." "$app/sets/$Set/"
     Remove-Item -Recurse -Force $stage
+    # adb's files belong to the shell user. Some phones (a vivo on Android 15)
+    # don't let the app read them through the group bits, so open them up.
+    & adb @adb shell chmod -R a+rwX "$app/sets"
     $labels = ($files | Where-Object { $_.Name -like '*.json' -and $_.Name -notlike '*.draft.json' }).Count
     Write-Host "Set ${Set}: pushed $($files.Count) files ($labels labels). On the phone: Test sets -> Run all."
   }
