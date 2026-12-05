@@ -200,6 +200,19 @@ _Last updated 2026-12-04 13:05 IST._
   - draft labels `bill01.draft.json` and `bill02.draft.json`, made from the parser's own reading. **They must be checked against the paper bills before use.**
 - The card-slip fragment is left out: it isn't a bill.
 
+## coined. preview (5 Dec 2026)
+
+- **Built:** `lib/coined_preview/`: after a scan, **Use in coined.** opens a review screen in the coined. look (design system "coined." on Claude: cream/lilac page gradient, navy title, white cards, violet pills).
+  - Every field is editable, and the sum check is worked out again after each edit.
+  - Save as a `NEW TRANSACTION`, or `ADD TO EXISTING`: same amount within ₹1 and within 3 days is a likely match, chosen by default.
+  - The transaction's detail shows its bill (photo, items, taxes).
+  - Mock transactions live in the app's `coined_preview/` folder.
+- **Checked on the emulator:**
+  - Petpooja screenshot: merchant corrected by hand, saved as a new transaction.
+  - Frullato bill: matched to the sample ₹330 UPI payment on the same day ("Likely match · Same amount, same day"), and the bill added to it.
+  - Tests: 61 pass (12 new for the editable bill, matching and the transaction JSON).
+- **Handoff:** `docs/HANDOFF_COINED.md`: what to copy, the flow, why the sum check fails often (all-or-nothing; save the amount paid, let the user fix items), and the requirement that **transactions carry bill images** shown on the transaction's detail (storage, table, privacy and backup notes).
+
 ## Next
 
 1. **Owner:** check the 2 drafts against the paper bills and save them as `bill01.json` and `bill02.json`. Add 8–18 more bills (SOP §5). Then `tool\bills.ps1 pushset A` and Run all on the phone (with set B too, for phone timings).

@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - **Stack:**
   - Flutter 3.44 / Dart 3.12 (`sdk: ^3.12.2`)
-  - Plain Material UI with `setState`; no design work, no state-management package
+  - Plain Material UI with `setState`, no state-management package. Exception: `lib/coined_preview/` copies the coined. look (tokens from the Claude design system "coined."), as the owner asked on 5 Dec 2026
 - **Allowed dependencies:** `google_mlkit_text_recognition`, `google_mlkit_document_scanner`, `image_picker`, `path_provider`; dev: `flutter_lints`, `flutter_test`. **Ask before adding any other.**
 - **SDK levels:** `minSdk = flutter.minSdkVersion` (24) and `targetSdk = flutter.targetSdkVersion` (36), the same as coined.
 - **Work is phased** (1: capture, raw OCR, size; 2: parser; 3: accuracy test). Stop after each phase with a report and wait for the owner's go-ahead.
@@ -55,6 +55,7 @@ cd android && JAVA_HOME="/e/Softwares/Android Studio/jbr" ./gradlew --stop   # f
 - `lib/services/app_files.dart`: the app's external files folder, `timings.csv`.
 - `lib/screens/result_screen.dart`: image with line/block boxes (`CustomPaint`, scaled from the displayed image's size, EXIF applied), timing, per-line confidence, raw text, "Save as fixture" (JSON + JPEG into `fixtures/`).
 - `lib/parser/` (Phase 2): pure Dart, no Flutter or ML Kit imports. Money is integer paise parsed from strings, never `double` (coined.'s splits use `amountPaise`).
+- `lib/coined_preview/` (5 Dec 2026): what coined. would show after a scan. `review_bill_screen.dart` (every field editable, a live sum check, then `NEW TRANSACTION` or `ADD TO EXISTING` with likely matches), `txn_detail_screen.dart` (a transaction with its bill; the sample transaction list), `bill_draft.dart` and `ledger.dart` (pure Dart: the editable bill, mock transactions, matching), `ledger_store.dart` (JSON and bill photos in the app's `coined_preview/`), `coined_ui.dart` (stand-in tokens and widgets). Mock data only. `docs/HANDOFF_COINED.md` is the handoff.
 - `lib/eval/` (Phase 3): labels (`ground_truth.dart`), scoring one bill (`score.dart`), the per-set summary, verdict and markdown report (`report.dart`), and reading a set folder (`test_set.dart`). Test-app only; not for coined. Used by `screens/test_run_screen.dart` on the phone and by `tool/run_eval.dart` on the laptop. Sets live in the app's `sets/<name>/`, on the laptop in `bills/setA/` and `data/sets/B/` (both git-ignored); see `docs/SOP.md` §5–7.
 
 ## Gotchas

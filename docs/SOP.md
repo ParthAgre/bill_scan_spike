@@ -185,3 +185,14 @@ The receipts are **synthetic**: drawn from templates with invented shops, prices
 ```bash
 dart run tool/run_eval.dart A=bills/setA B=data/sets/B --out bills/reports/laptop.md
 ```
+
+## 8. The coined. preview
+
+After a bill is read, **Use in coined.** (bottom right of the result screen) shows what coined. would do with it:
+
+1. **Check and fix** the fields. Yellow ones are those the parser wasn't sure of. Items, tax lines, discount and round-off can be edited, added or removed. The green or yellow panel shows whether the bill adds up after your edits.
+2. **Save to:** NEW TRANSACTION, or ADD TO EXISTING. A transaction with the same amount (within ₹1) within 3 days is offered first as a **likely match** and chosen for you.
+3. The transaction opens with the **bill** on it: the photo (tap for full screen) and its items.
+
+**coined. preview: transactions** on the home screen lists the sample transactions; open one to see its bill. The reset icon (top right) puts the samples back and deletes the bills added. Everything stays in the app's `coined_preview/` folder. These are not real coined. transactions.
+

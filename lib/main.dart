@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_mlkit_document_scanner/google_mlkit_document_scanner.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'coined_preview/txn_detail_screen.dart';
 import 'screens/batch_screen.dart';
 import 'screens/result_screen.dart';
 import 'screens/test_run_screen.dart';
@@ -124,6 +125,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
             icon: const Icon(Icons.fact_check),
             label: const Text('Test sets (accuracy)'),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _busy
+                ? null
+                : () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const TransactionsScreen(),
+                    ),
+                  ),
+            icon: const Icon(Icons.receipt_long),
+            label: const Text('coined. preview: transactions'),
           ),
           const SizedBox(height: 24),
           const Text(
