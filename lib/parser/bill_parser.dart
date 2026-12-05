@@ -222,27 +222,45 @@ ParsedBill parseBill(List<BillLine> lines) {
     );
   } else {
     final t = total.value!;
+    final signed = _roundOffSigned(summary);
     // Try tax added and tax included; an unsigned round-off may be either sign.
-    final roOptions = roundOff.found && !_roundOffSigned(summary)
-        ? [ro, -ro]
-        : [ro];
+    List<int> signs(int r) => roundOff.found && !signed ? [r, -r] : [r];
     // The discount may already be taken off the item prices (the item
     // amounts are net; "Gross value" − discount = total).
     final discOptions = disc > 0 ? [disc, 0] : [0];
-    ({TaxMode mode, int diff, int ro, int disc})? best;
-    for (final mode in TaxMode.values) {
-      for (final d in discOptions) {
-        for (final r in roOptions) {
-          final computed =
-              itemsSum + (mode == TaxMode.added ? taxSum : 0) - d + r;
-          final diff = t - computed;
-          if (best == null || diff.abs() < best.diff.abs()) {
-            best = (mode: mode, diff: diff, ro: r, disc: d);
+    ({TaxMode mode, int diff, int ro, int disc})? bestOf(List<int> roOptions) {
+      ({TaxMode mode, int diff, int ro, int disc})? best;
+      for (final mode in TaxMode.values) {
+        for (final d in discOptions) {
+          for (final r in roOptions) {
+            final computed =
+                itemsSum + (mode == TaxMode.added ? taxSum : 0) - d + r;
+            final diff = t - computed;
+            if (best == null || diff.abs() < best.diff.abs()) {
+              best = (mode: mode, diff: diff, ro: r, disc: d);
+            }
           }
         }
       }
+      return best;
     }
-    if (roundOff.found && best!.ro != ro) {
+
+    var best = bestOf(signs(ro));
+    // A round-off of a rupee or more may be OCR taking the ₹ in front of it
+    // for a digit ("₹0.50" read as "70.50"). Keep only its paise, but only
+    // when that is what makes the bill add up.
+    if (best!.diff.abs() > sumTolerancePaise && ro.abs() >= 100) {
+      final kept = ro.sign * (ro.abs() % 100);
+      final repaired = bestOf(signs(kept));
+      if (repaired!.diff.abs() <= sumTolerancePaise) {
+        best = repaired;
+        roundOff = Field(kept, roundOff.reasons).unsure(
+          'read as ${formatPaise(ro)}; ${formatPaise(kept)} makes the bill '
+          'add up (the ₹ sign read as a digit?)',
+        );
+      }
+    }
+    if (roundOff.found && best.ro != roundOff.value) {
       roundOff = Field(best.ro, roundOff.reasons);
     }
     check = SumCheck(
@@ -251,7 +269,7 @@ ParsedBill parseBill(List<BillLine> lines) {
       discountPaise: disc,
       roundOffPaise: roundOff.value ?? 0,
       totalPaise: t,
-      mode: best!.mode,
+      mode: best.mode,
       differencePaise: best.diff,
       discountInPrices: disc > 0 && best.disc == 0,
       note: [
@@ -605,28 +623,99 @@ BillItem? _item(_Row r, {required bool hasHeader}) {
 List<TaxLine> _taxes(List<_Row> summary) {
   final taxes = <TaxLine>[];
   for (final r in summary.where((r) => r.kind == _Kind.tax)) {
-    final amount = r.amount;
-    if (amount == null || amount.paise <= 0) continue;
+    final read = _taxAmount(r);
+    if (read == null || read.paise <= 0) continue;
     final label = _taxLabel(_tax.firstMatch(r.lo)!.group(1)!);
     // The same line printed twice (summary and breakup table) counts once.
-    if (taxes.any((t) => t.label == label && t.amountPaise == amount.paise)) {
+    if (taxes.any((t) => t.label == label && t.amountPaise == read.paise)) {
       continue;
     }
     final reasons = <String>[
+      ?read.why,
       if (r.lowConf) 'low OCR confidence',
-      if (r.numbers.where((n) => n.isMoney).length > 2)
+      if (read.why == null && r.numbers.where((n) => n.isMoney).length > 2)
         'row has several amounts',
     ];
     taxes.add(
       TaxLine(
         label: label,
-        amountPaise: amount.paise,
-        rateBasisPoints: findPercent(r.text),
+        amountPaise: read.paise,
+        rateBasisPoints: read.rate,
         reasons: reasons,
       ),
     );
   }
   return taxes;
+}
+
+// "1230.00@ CGST@2.5 (2.50%)   ₹30.75": the taxable amount, then the tax
+// name and rate, then the tax. "@2.5" counts as the rate when "%" is misread.
+final _atRate = RegExp(r'@\s?(\d{1,2}(?:\.\d{1,2})?)(?![\d,])');
+
+/// A tax row's amount. When the row prints the taxable amount before the
+/// tax name and a rate, the tax must be base × rate: the base itself is never
+/// the tax, an amount whose ₹ was read as a digit ("730.75" for ₹30.75) is
+/// put right, and a tax amount OCR lost is worked out (each marked unsure).
+({int paise, int? rate, String? why})? _taxAmount(_Row r) {
+  final key = _tax.firstMatch(loose(r.masked));
+  final money = r.numbers.where((n) => n.isMoney).toList();
+  var rate = findPercent(r.text);
+  if (rate == null && key != null) {
+    final at = _atRate.firstMatch(r.masked.substring(key.start));
+    if (at != null) rate = findPercent('${at.group(1)}%');
+  }
+  if (key == null) {
+    final a = r.amount;
+    return a == null ? null : (paise: a.paise, rate: rate, why: null);
+  }
+  final before = money.where((n) => n.end <= key.start).toList();
+  final after = money.where((n) => n.start >= key.end).toList();
+  final base = before.isEmpty ? null : before.last.paise;
+  final expected = base != null && rate != null
+      ? (base * rate + 5000) ~/ 10000
+      : null;
+  final amount = after.isEmpty ? null : after.last.paise;
+
+  if (expected == null) {
+    // Nothing to check against: the old rule (rightmost amount).
+    final a = amount ?? r.amount?.paise;
+    return a == null ? null : (paise: a, rate: rate, why: null);
+  }
+  if (amount == null) {
+    return (
+      paise: expected,
+      rate: rate,
+      why:
+          'amount not read; ${formatPaise(base!)} × ${formatPaise(rate!)}% '
+          'is ${formatPaise(expected)}',
+    );
+  }
+  if ((amount - expected).abs() <= 1) {
+    return (paise: amount, rate: rate, why: null);
+  }
+  // A leading digit too many: the ₹ read as 7, 2, 3 …
+  final digits = expected.toString().length;
+  var mod = 1;
+  for (var i = 0; i < digits; i++) {
+    mod *= 10;
+  }
+  if (amount > expected && amount % mod == expected) {
+    return (
+      paise: expected,
+      rate: rate,
+      why:
+          'read as ${formatPaise(amount)}; ${formatPaise(base!)} × '
+          '${formatPaise(rate!)}% is ${formatPaise(expected)} (the ₹ sign read '
+          'as a digit?)',
+    );
+  }
+  return (
+    paise: amount,
+    rate: rate,
+    why:
+        '${formatPaise(base!)} × ${formatPaise(rate!)}% would be '
+        '${formatPaise(expected)}',
+  );
 }
 
 String _taxLabel(String raw) {

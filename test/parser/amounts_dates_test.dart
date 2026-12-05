@@ -30,6 +30,9 @@ void main() {
       expect(paise('Rs.552.00'), [55200]);
       expect(paise('₹552'), [55200]);
       expect(paise('INR 1,050.00'), [105000]);
+      // ₹ misread as a letter (owner's Petpooja screenshot).
+      expect(paise('Z1292.00'), [129200]);
+      expect(paise('T30.75'), [3075]);
     });
 
     test('repairs O read as 0 inside numbers, not in words', () {

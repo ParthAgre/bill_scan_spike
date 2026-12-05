@@ -59,10 +59,10 @@ String repairDigits(String text) => text.replaceAllMapped(_digitLike, (m) {
   return digits >= 2 ? run.replaceAll(RegExp('[Oo]'), '0') : run;
 });
 
-// "₹140.00" read as "E140.00"/"F140.00", or "Rs140.00" glued: blank the
+// "₹140.00" read as "E140.00"/"F140.00"/"T140.00"/"Z140.00", or "Rs140.00" glued: blank the
 // prefix so the amount is not taken as glued to a word.
 final _currencyPrefix = RegExp(
-  r'(?<![A-Za-z])(?:Rs\.?|RS\.?|INR|₹|[EFX])\s?(?=\d[\d,]*\.\d{2}(?!\d))',
+  r'(?<![A-Za-z])(?:Rs\.?|RS\.?|INR|₹|[EFTXZ])\s?(?=\d[\d,]*\.\d{2}(?!\d))',
 );
 // "43 .69" or "43. 69": a space next to the decimal point.
 final _spacedPoint = RegExp(r'(\d) ?\. ?(\d{2})(?![\d.])');

@@ -212,7 +212,7 @@ _Last updated 2026-12-04 13:05 IST._
   - Frullato bill: matched to the sample ₹330 UPI payment on the same day ("Likely match · Same amount, same day"), and the bill added to it.
   - Tests: 61 pass (12 new for the editable bill, matching and the transaction JSON).
   - Edit bill (emulator): Frullato bill's wrapped names fixed ("Brownie Loaded", "Strawberry Delight"), saved, card shows "Edited". Tests: 67 pass.
-- **OnePlus 11 (5 Dec):** the Petpooja screenshot was saved with **no tax lines** (the owner saw CGST/SGST read wrong); the emulator reads the same image right. Not yet diagnosed from the phone's own OCR (phone disconnected); `sets/P/` on the phone holds the screenshot as a one-bill set to run for that. A tax-row check (taxable amount × rate, see the parser change waiting on the owner's OK) covers the likely causes.
+- **OnePlus 11 (5 Dec):** the Petpooja screenshot was saved with no tax lines: the phone's OCR read SGST's "₹30.75" as **730.75** (the emulator read "F30.75"), so the sum check failed and the owner removed the wrong lines. Fixed by a tax-row check: when a row prints the taxable amount and rate ("1230.00@ SGST@2.5"), the tax must be base × rate, so 730.75 is put right to 30.75 (marked unsure) and the bill adds up on the phone's own OCR. Set B unchanged (tax lines 79%, sum checks 31%, totals 91%). `sets/P/` on the phone holds the screenshot as a one-bill set.
 - **Handoff:** `docs/HANDOFF_COINED.md`: what to copy, the flow, why the sum check fails often (all-or-nothing; save the amount paid, let the user fix items), and the requirement that **transactions carry bill images** shown on the transaction's detail (storage, table, privacy and backup notes).
 
 ## Next

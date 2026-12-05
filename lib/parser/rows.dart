@@ -57,11 +57,24 @@ double estimateSkew(List<BillLine> lines) {
 }
 
 /// Groups [lines] into rows, top to bottom; each row left to right.
+///
+/// The estimated tilt is used only when it lines up more lines than no tilt
+/// does. On a straight page (a screenshot) ML Kit still reports small angles
+/// on some lines (0.5–3°); undoing that false tilt pushed the amounts at the
+/// far right off their names' rows.
 List<BillRow> groupRows(List<BillLine> lines) {
   if (lines.isEmpty) return [];
+  final skew = estimateSkew(lines);
+  final straight = _groupRows(lines, 0);
+  if (skew == 0) return straight;
+  final tilted = _groupRows(lines, skew);
+  return tilted.length <= straight.length ? tilted : straight;
+}
+
+List<BillRow> _groupRows(List<BillLine> lines, double skewDegrees) {
   // Undo the page's tilt: rotate each centre by −skew, so a slightly tilted
   // photo still lines up an item with its amount.
-  final skew = estimateSkew(lines) * math.pi / 180;
+  final skew = skewDegrees * math.pi / 180;
   final cosA = math.cos(skew);
   final sinA = math.sin(skew);
   double y(BillLine l) => -sinA * l.centerX + cosA * l.centerY;

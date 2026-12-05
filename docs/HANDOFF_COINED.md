@@ -41,7 +41,7 @@ Status when written (5 Dec 2026): Phases 1–3 built; set B (synthetic) measured
 
 ### Why the sum check fails often, and why editing is the answer
 
-On set B the parser's own sum check passed on only 24% of bills (31% with the 5 Dec parser fix, which waits on the owner's OK), while totals were right on 92%. The check is all-or-nothing: **one** missed item, one tax line read wrong or one OCR slip in a single amount fails the whole bill, and set B's generator also draws some amounts a row away from their labels. A wrong sum doesn't mean a wrong total.
+On set B the parser's own sum check passed on only 24% of bills (31% with the 5 Dec parser fix), while totals were right on 92%. The check is all-or-nothing: **one** missed item, one tax line read wrong or one OCR slip in a single amount fails the whole bill, and set B's generator also draws some amounts a row away from their labels. A wrong sum doesn't mean a wrong total.
 
 So coined. should save the **amount paid** (right on 9 bills in 10) and treat the items as a draft the user can fix in seconds. The live sum check shows when they're done. Never block saving on the sum check.
 
@@ -74,5 +74,5 @@ A transaction can carry **one or more bill images**. When the user opens a trans
 
 - **Go/no-go:** set A (the owner's real bills) decides Full (items too) vs Reduced (total only) vs Postpone. A Reduced version still uses this flow, with the items section collapsed and optional.
 - **Low-end phone speed**, and the unbundled model's first-use download time.
-- **Screenshots of digital bills** (WhatsApp/Petpooja): with the 5 Dec parser fix (waiting on the owner's OK) the parser reads them, except the merchant (it sits below the app's title bar). Decide whether they are in scope; if so, add a rule for app title bars and web addresses.
+- **Screenshots of digital bills** (WhatsApp/Petpooja): with the 5 Dec parser fix the parser reads them (tax rows are checked as base × rate), except the merchant (it sits below the app's title bar). Decide whether they are in scope; if so, add a rule for app title bars and web addresses.
 - **Fonts and icons:** the preview uses the system font and Material icons; coined. uses Inter, Poppins and Lucide.

@@ -264,6 +264,111 @@ void main() {
     expect(bill.sumCheck.passed, isTrue);
   });
 
+  test('a straight page with small false angles keeps its rows', () {
+    // A screenshot: rows are exact, but ML Kit gives some lines 1-3° angles
+    // (owner's Petpooja bill). Undoing that tilt split names from amounts.
+    final lines = <BillLine>[];
+    const rows = [
+      ('Fire Bowl', '350.00', 1.8),
+      ('Peach Ice Tea', '130.00', 0.0),
+      ('Packing', '10.00', 1.3),
+      ('Total Payable Amount:', '490.00', 2.2),
+    ];
+    for (var i = 0; i < rows.length; i++) {
+      final y = 100.0 + i * 80;
+      final (name, amount, angle) = rows[i];
+      lines
+        ..add(
+          BillLine(
+            text: name,
+            left: 80,
+            top: y,
+            right: 480,
+            bottom: y + 36,
+            angle: angle,
+          ),
+        )
+        ..add(
+          BillLine(
+            text: amount,
+            left: 1270,
+            top: y + 2,
+            right: 1350,
+            bottom: y + 36,
+            angle: angle == 0 ? 1.1 : 0,
+          ),
+        );
+    }
+    final bill = parseBill(lines);
+    expect(bill.items.map((i) => (i.name, i.amountPaise)), [
+      ('Fire Bowl', 35000),
+      ('Peach Ice Tea', 13000),
+      ('Packing', 1000),
+    ]);
+    expect(bill.total.value, 49000);
+    expect(bill.sumCheck.passed, isTrue);
+  });
+
+  test('a round-off over ₹1 that breaks the sum is the ₹ read as a digit', () {
+    final bill = parseBill(
+      rowsOf([
+        [(20, 'Item'), (300, 'Amount')],
+        [(20, 'Ramen'), (300, '1230.00')],
+        [(20, 'CGST@2.5'), (300, '30.75')],
+        [(20, 'SGST@2.5'), (300, '30.75')],
+        [(20, 'Round off Amount:'), (300, '70.50')],
+        [(20, 'Total Payable Amount:'), (300, 'Z1292.00')],
+      ]),
+    );
+    expect(bill.roundOff.value, 50);
+    expect(bill.roundOff.sure, isFalse);
+    expect(bill.roundOff.reasons.single, contains('read as 70.50'));
+    expect(bill.total.value, 129200);
+    expect(bill.sumCheck.passed, isTrue);
+  });
+
+  group('a tax row with its base and rate: the tax is base × rate', () {
+    ParsedBill petpooja(String cgst, String sgst) => parseBill(
+      rowsOf([
+        [(20, 'Item'), (600, 'Price')],
+        [(20, 'Ramen'), (600, '1230')],
+        [(20, 'Sub Total'), (600, '₹1230.00')],
+        [(20, '1230.00@ CGST@2.5 (2.5O%)'), (600, cgst)],
+        [(20, '1230.00@ SGST@2.5 (2.50%)'), (600, sgst)],
+        [(20, 'Round off Amount:'), (600, '₹0.50')],
+        [(20, 'Total Payable Amount:'), (600, '₹1292.00')],
+      ]),
+    );
+
+    test('read right: sure, and the base is not taken as the tax', () {
+      final bill = petpooja('₹30.75', '₹30.75');
+      expect(bill.taxes.map((t) => t.amountPaise), [3075, 3075]);
+      expect(bill.taxes.map((t) => t.rateBasisPoints), [250, 250]);
+      expect(bill.taxes.every((t) => t.reasons.isEmpty), isTrue);
+      expect(bill.sumCheck.passed, isTrue);
+    });
+
+    test('the amount lost (₹ glued on as a letter): worked out, unsure', () {
+      final bill = petpooja('R30.75', 'R30.75');
+      expect(bill.taxes.map((t) => t.amountPaise), [3075, 3075]);
+      expect(bill.taxes.first.reasons.first, contains('amount not read'));
+      expect(bill.sumCheck.passed, isTrue);
+    });
+
+    test('the ₹ read as a digit: put right, unsure', () {
+      final bill = petpooja('730.75', '230.75');
+      expect(bill.taxes.map((t) => t.amountPaise), [3075, 3075]);
+      expect(bill.taxes.first.reasons.first, contains('read as 730.75'));
+      expect(bill.sumCheck.passed, isTrue);
+    });
+
+    test('a different amount is kept, with the expected one as the reason', () {
+      final bill = petpooja('₹31.75', '₹30.75');
+      expect(bill.taxes.first.amountPaise, 3175);
+      expect(bill.taxes.first.reasons.first, contains('would be 30.75'));
+    });
+  });
+
   test('low OCR confidence makes the total unsure', () {
     final bill = parseBill(
       rowsOf([
