@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:google_mlkit_document_scanner/google_mlkit_document_scanner.dart';
 import 'package:image_picker/image_picker.dart';
 
-import 'coined_preview/txn_detail_screen.dart';
+import 'coined_preview/coined_home.dart';
 import 'screens/batch_screen.dart';
 import 'screens/result_screen.dart';
 import 'screens/test_run_screen.dart';
 
 void main() {
+  wireCoinedNav();
   runApp(const BillScanSpikeApp());
 }
 
@@ -128,15 +129,9 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
-            onPressed: _busy
-                ? null
-                : () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const TransactionsScreen(),
-                    ),
-                  ),
+            onPressed: _busy ? null : () => openCoinedPreview(context),
             icon: const Icon(Icons.receipt_long),
-            label: const Text('coined. preview: transactions'),
+            label: const Text('coined. preview'),
           ),
           const SizedBox(height: 24),
           const Text(

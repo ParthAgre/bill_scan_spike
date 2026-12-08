@@ -28,6 +28,17 @@ abstract final class CoinedColors {
   static const warnFill = Color(0xFFFFF3CF);
   static const warnBorder = Color(0xFFFFD88B);
   static const warnText = Color(0xFF5C3D00);
+
+  // Added by the design critique (8 Dec 2026), for text that must pass 4.5:1.
+  static const warningSoft = Color(0xFFFFF6DA);
+  static const warningText = Color(0xFF6B4E00);
+  static const successSoft = Color(0xFFE2F4EC);
+  static const successText = Color(0xFF1F7A56);
+  static const violetText = Color(0xFF5E4FB0);
+  static const roseText = Color(0xFFC24E63);
+  static const peach = Color(0xFFEFD2B0);
+  static const lilacRing = Color(0xFFA99BD0);
+  static const selectedFill = Color(0xFFF7F2FB);
 }
 
 abstract final class CoinedSpace {
@@ -51,6 +62,9 @@ abstract final class CoinedShadow {
   ];
   static const glow = [
     BoxShadow(color: Color(0x59756EC3), blurRadius: 24, offset: Offset(0, 8)),
+  ];
+  static const nav = [
+    BoxShadow(color: Color(0x1A2E2945), blurRadius: 30, offset: Offset(0, 10)),
   ];
 }
 
@@ -107,8 +121,9 @@ abstract final class CoinedText {
   );
 }
 
-/// Pushed screens: the page gradient, the shared header (back chevron, navy
-/// title, optional subtitle) and a scrolling body.
+/// Every coined. screen: the page gradient and the header rule from the
+/// design (back, title, avatar on every pushed screen), a scrolling body, an
+/// optional pinned [bottom] and, on destinations, the nav bar.
 class CoinedPage extends StatelessWidget {
   const CoinedPage({
     super.key,
@@ -117,15 +132,26 @@ class CoinedPage extends StatelessWidget {
     required this.children,
     this.bottom,
     this.trailing,
+    this.nav,
+    this.back = true,
+    this.overlay,
   });
 
   final String title;
   final String? subtitle;
   final List<Widget> children;
 
-  /// Pinned under the scrolling body (the primary button).
+  /// Pinned under the scrolling body (the primary button, a summary bar).
   final Widget? bottom;
   final Widget? trailing;
+
+  /// Which nav tab is on, for destinations (Home, a transaction, a person);
+  /// null in flows you finish.
+  final NavTab? nav;
+  final bool back;
+
+  /// Drawn over the body (a toast).
+  final Widget? overlay;
 
   @override
   Widget build(BuildContext context) {
@@ -142,71 +168,87 @@ class CoinedPage extends StatelessWidget {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(4, 8, 12, 0),
+                padding: EdgeInsets.fromLTRB(back ? 4 : 20, 12, 16, 12),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    IconButton(
-                      tooltip: 'Back',
-                      icon: const Icon(
-                        Icons.chevron_left_rounded,
-                        size: 30,
-                        color: CoinedColors.ink,
+                    if (back)
+                      IconButton(
+                        tooltip: 'Back',
+                        icon: const Icon(
+                          Icons.chevron_left_rounded,
+                          size: 30,
+                          color: CoinedColors.inkSoft,
+                        ),
+                        onPressed: () => Navigator.of(context).maybePop(),
                       ),
-                      onPressed: () => Navigator.of(context).maybePop(),
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(top: back ? 4 : 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title, style: CoinedText.screenTitle),
+                            if (subtitle != null) ...[
+                              const SizedBox(height: 2),
+                              Text(subtitle!, style: CoinedText.bodySoft),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
-                    const Spacer(),
                     ?trailing,
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4, left: 8),
+                      child: ProfileDot(),
+                    ),
                   ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  CoinedSpace.s5,
-                  0,
-                  CoinedSpace.s5,
-                  CoinedSpace.s4,
-                ),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: CoinedText.screenTitle),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: CoinedSpace.s1),
-                        Text(subtitle!, style: CoinedText.bodySoft),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(
-                    CoinedSpace.s4,
-                    0,
-                    CoinedSpace.s4,
-                    CoinedSpace.s6,
-                  ),
-                  children: children,
+                child: Stack(
+                  children: [
+                    ListView(
+                      padding: const EdgeInsets.fromLTRB(
+                        CoinedSpace.s4,
+                        0,
+                        CoinedSpace.s4,
+                        CoinedSpace.s6,
+                      ),
+                      children: children,
+                    ),
+                    ?overlay,
+                  ],
                 ),
               ),
-              if (bottom != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    CoinedSpace.s5,
-                    CoinedSpace.s2,
-                    CoinedSpace.s5,
-                    CoinedSpace.s4,
-                  ),
-                  child: bottom,
-                ),
+              ?bottom,
+              if (nav != null) CoinedNavBar(active: nav!),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+/// The profile avatar at the right of every header (a placeholder here).
+class ProfileDot extends StatelessWidget {
+  const ProfileDot({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 36,
+    height: 36,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      border: Border.all(color: CoinedColors.lilac, width: 2),
+    ),
+    child: const Icon(
+      Icons.person_outline_rounded,
+      size: 20,
+      color: CoinedColors.lilacRing,
+    ),
+  );
 }
 
 /// A white card: radius 16, soft shadow, 16 padding.
@@ -298,6 +340,7 @@ class CoinedButton extends StatelessWidget {
     required this.onPressed,
     this.primary = true,
     this.icon,
+    this.danger = false,
   });
 
   final String label;
@@ -305,24 +348,34 @@ class CoinedButton extends StatelessWidget {
   final bool primary;
   final IconData? icon;
 
+  /// A rose fill, for removing or deleting.
+  final bool danger;
+
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
-    final fg = primary ? CoinedColors.white : CoinedColors.ink;
+    final fg = primary || danger
+        ? CoinedColors.white
+        : (enabled ? CoinedColors.violet : CoinedColors.lilacRing);
     return Container(
       height: 48,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(999),
-        boxShadow: primary && enabled ? CoinedShadow.glow : null,
+        boxShadow: primary && enabled && !danger ? CoinedShadow.glow : null,
       ),
       child: Material(
-        color: primary
+        color: danger
+            ? CoinedColors.roseText
+            : primary
             ? (enabled ? CoinedColors.violet : CoinedColors.lilac)
             : Colors.transparent,
         shape: StadiumBorder(
-          side: primary
+          side: primary || danger
               ? BorderSide.none
-              : const BorderSide(color: CoinedColors.lilac, width: 1.5),
+              : BorderSide(
+                  color: enabled ? CoinedColors.violet : CoinedColors.lilac,
+                  width: 1.5,
+                ),
         ),
         child: InkWell(
           customBorder: const StadiumBorder(),
@@ -486,6 +539,7 @@ class CoinedCategory {
       Color(0xFFBFE3CF),
     ),
     CoinedCategory('Shopping', Icons.shopping_bag_rounded, Color(0xFFD7C8E7)),
+    CoinedCategory('Travel', Icons.local_taxi_rounded, Color(0xFFEFE7F6)),
     CoinedCategory('Fuel', Icons.local_gas_station_rounded, Color(0xFFADAAD5)),
     CoinedCategory('Health', Icons.medical_services_rounded, Color(0xFFFBD3DA)),
     CoinedCategory('Bills', Icons.receipt_long_rounded, Color(0xFFCFE0FB)),
@@ -513,3 +567,427 @@ class CategoryAvatar extends StatelessWidget {
     );
   }
 }
+
+/// The nav tabs (coined.'s NavBar: four tabs around the scan button).
+enum NavTab { home, transactions, splits, profile }
+
+/// coined.'s bottom nav: a white bar, the active tab's icon on a coin-yellow
+/// disc, and the violet scan button in the middle (opens the scanner).
+class CoinedNavBar extends StatelessWidget {
+  const CoinedNavBar({super.key, required this.active});
+  final NavTab active;
+
+  /// Set by the app: what the scan button and the tabs open.
+  static void Function(BuildContext)? onScan;
+  static void Function(BuildContext, NavTab)? onTab;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget tab(NavTab t, IconData icon, String label) {
+      final on = t == active;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: on,
+          label: label,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: on ? null : () => onTab?.call(context, t),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: on ? CoinedColors.coinYellow : null,
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 20,
+                    color: on ? CoinedColors.ink : CoinedColors.inkSoft,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                ExcludeSemantics(
+                  child: Text(
+                    label,
+                    style: CoinedText.label.copyWith(
+                      color: on ? CoinedColors.violet : CoinedColors.inkSoft,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      child: SizedBox(
+        height: 106,
+        child: Stack(
+          alignment: Alignment.bottomCenter,
+          children: [
+            Container(
+              height: 72,
+              decoration: BoxDecoration(
+                color: CoinedColors.white,
+                borderRadius: BorderRadius.circular(CoinedRadius.lg),
+                boxShadow: CoinedShadow.nav,
+              ),
+              child: Row(
+                children: [
+                  tab(NavTab.home, Icons.home_rounded, 'Home'),
+                  tab(
+                    NavTab.transactions,
+                    Icons.receipt_long_rounded,
+                    'Transactions',
+                  ),
+                  const SizedBox(width: 72),
+                  tab(NavTab.splits, Icons.group_rounded, 'Splits'),
+                  tab(NavTab.profile, Icons.person_rounded, 'Profile'),
+                ],
+              ),
+            ),
+            Positioned(
+              top: 0,
+              child: Semantics(
+                button: true,
+                label: 'Scan a QR or a bill',
+                child: GestureDetector(
+                  onTap: () => onScan?.call(context),
+                  child: Container(
+                    width: 72,
+                    height: 72,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: CoinedColors.violet,
+                      border: Border.all(color: CoinedColors.white, width: 4),
+                      boxShadow: CoinedShadow.glow,
+                    ),
+                    child: const Icon(
+                      Icons.qr_code_scanner_rounded,
+                      color: CoinedColors.white,
+                      size: 28,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A round initial: people in splits and merchants in lists.
+class InitialAvatar extends StatelessWidget {
+  const InitialAvatar({
+    super.key,
+    required this.initial,
+    this.bg = CoinedColors.lilacTint,
+    this.fg = CoinedColors.ink,
+    this.size = 40,
+  });
+
+  final String initial;
+  final Color bg;
+  final Color fg;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+    child: Text(
+      initial,
+      style: TextStyle(
+        fontSize: size * 0.38,
+        fontWeight: FontWeight.w700,
+        color: fg,
+      ),
+    ),
+  );
+}
+
+/// A person's avatar colours: you in violet, friends in turn.
+(Color, Color) personColors(String id) {
+  if (id == 'me') return (CoinedColors.violet, CoinedColors.white);
+  const palette = [
+    (CoinedColors.lilacTint, CoinedColors.violetText),
+    (CoinedColors.peach, CoinedColors.ink),
+    (CoinedColors.successSoft, CoinedColors.successText),
+    (CoinedColors.warningSoft, CoinedColors.warningText),
+  ];
+  return palette[id.codeUnits.fold(0, (s, c) => s + c) % palette.length];
+}
+
+/// A radio card: a ring that fills violet when chosen, a title, a line of
+/// text and optional extra content.
+class CoinedOption extends StatelessWidget {
+  const CoinedOption({
+    super.key,
+    required this.selected,
+    required this.title,
+    this.text,
+    this.trailing,
+    this.extra,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final String title;
+  final String? text;
+  final String? trailing;
+  final Widget? extra;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: selected,
+      button: true,
+      child: Material(
+        color: selected ? CoinedColors.selectedFill : CoinedColors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(CoinedRadius.md),
+          side: BorderSide(
+            color: selected ? CoinedColors.violet : CoinedColors.line,
+            width: selected ? 2 : 1.5,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(CoinedRadius.md),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 20,
+                  height: 20,
+                  margin: const EdgeInsets.only(top: 2),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: CoinedColors.white,
+                    border: Border.all(
+                      color: selected
+                          ? CoinedColors.violet
+                          : CoinedColors.lilacRing,
+                      width: selected ? 6 : 2,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(title, style: CoinedText.subheading),
+                          ),
+                          if (trailing != null)
+                            Text(trailing!, style: CoinedText.subheading),
+                        ],
+                      ),
+                      if (text != null) ...[
+                        const SizedBox(height: 2),
+                        Text(text!, style: CoinedText.bodySoft),
+                      ],
+                      ?extra,
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small pill: "Likely match", "Add bill", "Success".
+class CoinedPill extends StatelessWidget {
+  const CoinedPill(
+    this.text, {
+    super.key,
+    this.bg = CoinedColors.successSoft,
+    this.fg = CoinedColors.successText,
+    this.icon,
+  });
+
+  final String text;
+  final Color bg;
+  final Color fg;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 12, color: fg),
+          const SizedBox(width: 4),
+        ],
+        Text(
+          text,
+          style: TextStyle(
+            fontSize: 11,
+            height: 16 / 11,
+            fontWeight: FontWeight.w700,
+            color: fg,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// A small capitals heading over a group ("OR ENTER IT YOURSELF").
+class SectionLabel extends StatelessWidget {
+  const SectionLabel(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+    child: Text(
+      text.toUpperCase(),
+      style: CoinedText.label.copyWith(letterSpacing: 0.44),
+    ),
+  );
+}
+
+/// The bottom sheet of the design: white, radius 28 at the top, a grab
+/// handle, a lilac scrim.
+Future<T?> showCoinedSheet<T>(
+  BuildContext context,
+  Widget Function(BuildContext, StateSetter) builder,
+) => showModalBottomSheet<T>(
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: CoinedColors.white,
+  barrierColor: const Color(0x8CD7C8E7),
+  shape: const RoundedRectangleBorder(
+    borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+  ),
+  builder: (c) => StatefulBuilder(
+    builder: (c, set) => Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        12,
+        20,
+        24 + MediaQuery.of(c).viewInsets.bottom,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: CoinedColors.lilac,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            builder(c, set),
+          ],
+        ),
+      ),
+    ),
+  ),
+);
+
+/// The dark toast with an action ("Bill added … · Undo").
+class CoinedToast extends StatelessWidget {
+  const CoinedToast({
+    super.key,
+    required this.text,
+    this.action,
+    this.onAction,
+  });
+
+  final String text;
+  final String? action;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(minHeight: 48),
+    padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+    decoration: BoxDecoration(
+      color: CoinedColors.ink,
+      borderRadius: BorderRadius.circular(CoinedRadius.md),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            text,
+            style: CoinedText.body.copyWith(color: CoinedColors.white),
+          ),
+        ),
+        if (action != null)
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: CoinedColors.coinYellow,
+              minimumSize: const Size(44, 44),
+            ),
+            onPressed: onAction,
+            child: Text(
+              action!,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+/// "7 Dec 2026, 6:12 PM".
+String formatWhen(DateTime d) {
+  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  final m = d.minute.toString().padLeft(2, '0');
+  return '${d.day} ${monthShort(d)} ${d.year}, $h:$m ${d.hour < 12 ? 'AM' : 'PM'}';
+}
+
+/// "7 Dec".
+String formatDay(DateTime d) => '${d.day} ${monthShort(d)}';
+
+String monthShort(DateTime d) => const [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+][d.month - 1];

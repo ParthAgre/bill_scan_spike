@@ -1,15 +1,21 @@
 import 'package:bill_scan_spike/coined_preview/bill_draft.dart';
 import 'package:bill_scan_spike/coined_preview/ledger.dart';
+import 'package:bill_scan_spike/coined_preview/ledger_store.dart';
+import 'package:bill_scan_spike/coined_preview/split_math.dart';
+import 'package:bill_scan_spike/parser/bill_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Txn txn(String id, int paise, DateTime at) => Txn(
+Txn txn(String id, int paise, DateTime at, {String? merchant}) => Txn(
   id: id,
-  merchant: id,
+  merchant: merchant ?? id,
   amountPaise: paise,
   at: at,
   source: 'UPI',
   category: 'Food',
 );
+
+/// The design's Chai Kona Café bill, split with Riya and Kabir.
+Txn chaiKona() => LedgerStore.seed().firstWhere((t) => t.id == 'ck');
 
 void main() {
   group('rupees', () {
@@ -24,157 +30,217 @@ void main() {
       expect(parseRupees('1.234'), isNull);
     });
 
-    test('formatRupees: Indian grouping, sign', () {
+    test('formatRupees and plainRupees', () {
       expect(formatRupees(120603300), '₹12,06,033');
       expect(formatRupees(129250), '₹1,292.50');
       expect(formatRupees(14000, decimals: true), '₹140.00');
       expect(formatRupees(-400000), '−₹4,000');
-      expect(formatRupees(99), '₹0.99');
+      expect(plainRupees(129250), '1292.50');
+      expect(plainRupees(-80), '-0.80');
+      expect(plainRupees(14000), '140');
     });
   });
 
-  group('BillDraft.check follows the edits', () {
-    BillDraft draft() => BillDraft(
-      merchant: "Ichiraku's Ramen",
-      date: DateTime(2026, 12, 4),
-      totalPaise: 129200,
-      items: [
-        DraftItem(name: 'Katsu Curry', amountPaise: 39000),
-        DraftItem(name: 'Fire Bowl', amountPaise: 35000),
-        DraftItem(name: 'Peach Ice Tea', amountPaise: 13000),
-        DraftItem(name: 'Wings', amountPaise: 35000),
-        DraftItem(name: 'Packing', amountPaise: 1000),
-      ],
-      taxes: [
-        DraftTax(label: 'CGST', amountPaise: 3075),
-        DraftTax(label: 'SGST', amountPaise: 3075),
-      ],
-      roundOffPaise: 7050, // the ₹ read as 7
-    );
+  group('a read bill', () {
+    ParsedBill parsed({required int total, List<TaxLine> taxes = const []}) =>
+        ParsedBill(
+          merchant: const Field('Ichiraku\'s Ramen'),
+          date: const Field(null, ['not found']),
+          items: [
+            BillItem(name: 'Katsu Curry', amountPaise: 39000),
+            BillItem(
+              name: 'Cold coffee',
+              amountPaise: 48000,
+              quantityMilli: 3000,
+              reasons: ['low OCR confidence'],
+            ),
+          ],
+          taxes: taxes,
+          discount: const Field(null),
+          roundOff: const Field(-20),
+          subtotal: const Field(null),
+          total: Field(total),
+          sumCheck: const SumCheck(
+            itemsPaise: 0,
+            taxPaise: 0,
+            discountPaise: 0,
+            roundOffPaise: 0,
+            totalPaise: null,
+          ),
+        );
 
-    test('a wrong round-off fails, fixing it passes', () {
-      final d = draft();
-      expect(d.check.passed, isFalse);
-      expect(d.check.differencePaise, -850); // closest: tax in prices
-      d.roundOffPaise = 50;
-      expect(d.check.passed, isTrue);
-      expect(d.check.taxIncluded, isFalse);
-    });
-
-    test('a missed item fails until the user adds it', () {
-      final d = draft()..roundOffPaise = 50;
-      d.items.removeLast();
-      expect(d.check.differencePaise, 1000);
-      d.items.add(DraftItem(name: 'Packing', amountPaise: 1000));
-      expect(d.check.passed, isTrue);
-    });
-
-    test('tax already in the prices', () {
-      final d = BillDraft(
-        totalPaise: 81138,
-        items: [DraftItem(name: 'Groceries', amountPaise: 81138)],
-        taxes: [
-          DraftTax(label: 'CGST', amountPaise: 747),
-          DraftTax(label: 'SGST', amountPaise: 747),
-        ],
+    test('items keep their quantity and doubts; tax is added', () {
+      final r = ReadBill.fromParsed(
+        parsed(
+          total: 91280,
+          taxes: [
+            const TaxLine(
+              label: 'CGST',
+              amountPaise: 2150,
+              rateBasisPoints: 250,
+            ),
+            const TaxLine(
+              label: 'SGST',
+              amountPaise: 2150,
+              rateBasisPoints: 250,
+            ),
+          ],
+        ),
+        imagePath: '/x/a.jpg',
       );
-      expect(d.check.passed, isTrue);
-      expect(d.check.taxIncluded, isTrue);
-    });
-
-    test('no items: the check does not run; missing fields are listed', () {
-      final d = BillDraft(totalPaise: 5000);
-      expect(d.check.ran, isFalse);
-      expect(d.missing, ['merchant', 'date']);
-    });
-  });
-
-  group('rankMatches', () {
-    final bill = DateTime(2026, 12, 4, 21, 31);
-    final txns = [
-      txn('same amount, next day', 129200, DateTime(2026, 12, 5, 9)),
-      txn('same amount, same day', 129150, DateTime(2026, 12, 4, 21, 40)),
-      txn('same amount, too far', 129200, DateTime(2026, 11, 20)),
-      txn('other amount', 45800, DateTime(2026, 12, 3)),
-      txn('old', 1000, DateTime(2026, 9, 1)),
-    ];
-
-    test('likely: same amount within ₹1 and 3 days, closest first', () {
-      final m = rankMatches(txns, amountPaise: 129200, date: bill);
-      expect(m.where((x) => x.likely).map((x) => x.txn.id), [
-        'same amount, same day',
-        'same amount, next day',
+      expect(r.bill.items[1].qty, 3);
+      expect(r.bill.items[1].unsure, 'low OCR confidence');
+      expect(r.bill.charges.map((c) => c.label), [
+        'CGST 2.5%',
+        'SGST 2.5%',
+        'Round-off',
       ]);
-      expect(m.first.reason, 'Same amount, same day');
-      expect(m[1].reason, 'Same amount, a day after the bill');
+      expect(r.bill.taxIncluded, isFalse);
+      expect(r.bill.totalPaise, 91280);
+      expect(r.unsure.keys, ['date']);
+      expect(r.bill.unsureCount, 1);
     });
 
-    test('others: within 30 days, newest first; older ones left out', () {
-      final m = rankMatches(txns, amountPaise: 129200, date: bill);
-      expect(m.where((x) => !x.likely).map((x) => x.txn.id), [
-        'other amount',
-        'same amount, too far',
-      ]);
-    });
-
-    test('no amount read: nothing is likely', () {
-      final m = rankMatches(txns, amountPaise: null, date: bill);
-      expect(m.where((x) => x.likely), isEmpty);
-    });
-  });
-
-  test('a transaction with a bill survives the JSON round trip', () {
-    final t = txn('t1', 33000, DateTime(2026, 12, 4, 14, 5))
-      ..bills.add(
-        BillAttachment(
-          imagePath: '/x/t1_1.jpg',
-          addedAt: DateTime(2026, 12, 5),
-          items: [(name: 'Brownie Loaded', amountPaise: 14000)],
-          taxes: [(label: 'CGST', amountPaise: 100)],
-          totalPaise: 33000,
-          roundOffPaise: -20,
-          editedAt: DateTime(2026, 12, 6),
+    test('tax already in the prices is shown, not added', () {
+      final r = ReadBill.fromParsed(
+        parsed(
+          total: 86980,
+          taxes: [const TaxLine(label: 'CGST', amountPaise: 2150)],
         ),
       );
-    final back = Txn.fromJson(t.toJson());
-    expect(back.bills.single.roundOffPaise, -20);
-    expect(back.bills.single.discountPaise, 0);
-    expect(back.bills.single.editedAt, DateTime(2026, 12, 6));
-    expect(back.bills.single.imagePath, '/x/t1_1.jpg');
-    expect(back.bills.single.items.single.name, 'Brownie Loaded');
-    expect(back.bills.single.taxes.single.amountPaise, 100);
-    expect(back.bills.single.totalPaise, 33000);
-  });
-
-  test('a bill saved before round-off was kept still reads', () {
-    final b = BillAttachment.fromJson({
-      'image': '/x/a.jpg',
-      'addedAt': '2026-12-05T17:37:38.511123',
-      'items': [],
-      'taxes': [],
-      'totalPaise': 129200,
+      expect(r.bill.taxIncluded, isTrue);
+      expect(r.bill.totalPaise, 86980);
     });
-    expect(b.roundOffPaise, 0);
-    expect(b.editedAt, isNull);
   });
 
-  test('editing a saved bill: the draft adds up as it was saved', () {
-    final t = txn('t1', 129200, DateTime(2026, 12, 4, 21, 31));
-    final b = BillAttachment(
-      imagePath: '/x/t1_1.jpg',
-      addedAt: DateTime(2026, 12, 5),
-      items: [(name: 'Food', amountPaise: 123000)],
-      taxes: [
-        (label: 'CGST', amountPaise: 3075),
-        (label: 'SGST', amountPaise: 3075),
-      ],
-      totalPaise: 129200,
-      roundOffPaise: 50,
-    );
-    final d = BillDraft.fromAttachment(b, t);
-    expect(d.merchant, 't1');
-    expect(d.date, DateTime(2026, 12, 4, 21, 31));
-    expect(d.check.passed, isTrue);
-    expect(d.unsure, isEmpty);
+  group('which payment', () {
+    final bill = DateTime(2026, 12, 7, 18, 20);
+
+    test('two that could fit: ask, best first, nothing added alone', () {
+      final m = findMatches(
+        LedgerStore.seed(),
+        amountPaise: 214800,
+        date: bill,
+        merchant: 'FRESH BASKET MART',
+      );
+      expect(m.map((x) => x.txn.id), ['fb', 'fb2']);
+      expect(m.first.clear, isTrue);
+      expect(m.first.sameShop, isTrue);
+      expect(m[1].clear, isFalse);
+      expect(clearMatch(m), isNull);
+    });
+
+    test('one clear match: added without asking', () {
+      final m = findMatches(
+        LedgerStore.seed(),
+        amountPaise: 33000,
+        date: DateTime(2026, 12, 4, 14, 4),
+        merchant: 'Frullato , JM road',
+      );
+      expect(clearMatch(m)?.txn.id, 's1');
+    });
+
+    test('payments with a bill, far away or a different amount: none', () {
+      final t = [
+        txn('far', 33000, DateTime(2026, 11, 20)),
+        txn('other', 90000, DateTime(2026, 12, 4)),
+        txn('billed', 33000, DateTime(2026, 12, 4))
+          ..bill = TxnBill(readAt: DateTime(2026, 12, 4)),
+      ];
+      expect(
+        findMatches(t, amountPaise: 33000, date: DateTime(2026, 12, 4)),
+        isEmpty,
+      );
+    });
   });
+
+  group('split by items', () {
+    test('the design\'s numbers: Riya ₹506, Kabir ₹484, you ₹396', () {
+      final t = chaiKona();
+      final r = splitShares(t.bill!, t.split!);
+      expect(r.complete, isTrue);
+      expect(r.of('riya').totalPaise, 50600);
+      expect(r.of('kabir').totalPaise, 48400);
+      expect(r.of(me).totalPaise, 39600);
+      expect(r.of('riya').itemCount, 3);
+    });
+
+    test('shares always add up to the bill; leftover paise go to you', () {
+      final b = TxnBill(
+        readAt: DateTime(2026),
+        items: [TxnItem(name: 'Pizza', amountPaise: 100000)],
+        charges: [TxnCharge(label: 'GST', amountPaise: 5000)],
+      );
+      final s = TxnSplit(
+        people: [me, 'riya', 'kabir'],
+        assign: [
+          {me: 1, 'riya': 1, 'kabir': 1},
+        ],
+      );
+      final r = splitShares(b, s);
+      expect(r.of('riya').totalPaise, 35000);
+      expect(r.of(me).totalPaise, 35000);
+      expect(r.shares.fold(0, (a, x) => a + x.totalPaise), 105000);
+      b.items.single.amountPaise = 100100; // ₹1,001 by three
+      final r2 = splitShares(b, s);
+      expect(r2.of('riya').totalPaise, 35033);
+      expect(r2.of(me).totalPaise, 35034);
+      expect(r2.shares.fold(0, (a, x) => a + x.totalPaise), 105100);
+    });
+
+    test('by units: 1 of 3 coffees', () {
+      final t = chaiKona();
+      t.split!.assign[1] = {me: 1, 'riya': 2};
+      final r = splitShares(t.bill!, t.split!);
+      expect(r.of('riya').itemsPaise, 24000 + 32000 + 6000);
+      expect(r.of('kabir').itemsPaise, 6000 + 22000);
+    });
+
+    test('charge rules: equally, and only me (a tip)', () {
+      final t = chaiKona();
+      t.bill!.charges
+        ..clear()
+        ..addAll([
+          TxnCharge(
+            label: 'Packaging',
+            amountPaise: 3000,
+            rule: ShareRule.equal,
+          ),
+          TxnCharge(label: 'Tip', amountPaise: 5000, rule: ShareRule.payer),
+        ]);
+      final r = splitShares(t.bill!, t.split!);
+      expect(r.of('riya').chargesPaise, 1000);
+      expect(r.of('kabir').chargesPaise, 1000);
+      expect(r.of(me).chargesPaise, 6000);
+    });
+
+    test('unassigned items are counted, and nothing goes to you yet', () {
+      final t = chaiKona();
+      t.split!.assign[4] = {};
+      final r = splitShares(t.bill!, t.split!);
+      expect(r.complete, isFalse);
+      expect(r.unassignedPaise, 14000);
+      expect(r.unassignedCount, 1);
+    });
+  });
+
+  test(
+    'a transaction with a bill and a split survives the JSON round trip',
+    () {
+      final t = chaiKona()
+        ..bill!.imagePath = '/x/ck.jpg'
+        ..bill!.charges.first.rule = ShareRule.equal
+        ..split!.settled.add('riya');
+      final back = Txn.fromJson(t.toJson());
+      expect(back.bill!.imagePath, '/x/ck.jpg');
+      expect(back.bill!.items[1].qty, 3);
+      expect(back.bill!.charges.first.rule, ShareRule.equal);
+      expect(back.split!.assign[1], {me: 1, 'riya': 1, 'kabir': 1});
+      expect(back.split!.locked, isTrue);
+      expect(
+        splitShares(back.bill!, back.split!).of('riya').totalPaise,
+        splitShares(t.bill!, t.split!).of('riya').totalPaise,
+      );
+    },
+  );
 }

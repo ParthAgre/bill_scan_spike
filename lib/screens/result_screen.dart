@@ -4,7 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../coined_preview/review_bill_screen.dart';
+import '../coined_preview/bill_draft.dart';
+import '../coined_preview/bill_flow.dart';
 import '../eval/ground_truth.dart';
 import '../models/ocr_result.dart';
 import '../parser/bill_parser.dart';
@@ -156,12 +157,11 @@ class _ResultScreenState extends State<ResultScreen> {
             : FloatingActionButton.extended(
                 backgroundColor: const Color(0xFF756EC3),
                 foregroundColor: Colors.white,
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ReviewBillScreen(
-                      bill: _parsed ??= parseBill(billLinesOf(result)),
-                      imagePath: widget.imagePath,
-                    ),
+                onPressed: () => routeReadBill(
+                  context,
+                  ReadBill.fromParsed(
+                    _parsed ??= parseBill(billLinesOf(result)),
+                    imagePath: widget.imagePath,
                   ),
                 ),
                 icon: const Icon(Icons.arrow_forward_rounded),

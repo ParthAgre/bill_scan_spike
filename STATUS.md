@@ -220,3 +220,14 @@ _Last updated 2026-12-04 13:05 IST._
 1. **Owner:** check the 2 drafts against the paper bills and save them as `bill01.json` and `bill02.json`. Add 8–18 more bills (SOP §5). Then `tool\bills.ps1 pushset A` and Run all on the phone (with set B too, for phone timings).
 2. Write the verdict from set A, then the final Phase 3 report.
 3. Still open from Phase 1: a lower-end phone (SOP §3); the first-use download time of the unbundled model.
+
+## coined. preview v2: the "Split by items" canvas (8 Dec 2026)
+
+- **Built** from the owner's design canvas "coined. · Split by items" (claude.ai): Home (Recent activity with **Add bill** chips), the scanner's **PAY QR / SCAN BILL** switch, **Add transaction** (Scan bill / Type items), **Which payment?** (one clear match added without asking, with Undo), **Bill items** (qty, charges, "Matches the ₹X you paid"), **Bill ≠ payment** sheet, the transaction with its bill (Edit, Remove bill), **Split by items** (pick a person, units, charge rules, Rest is mine), the person screen (owes, request message, Settle all). Replaces the 5 Dec review screen.
+- **Owner's choices (8 Dec):** keep the bill photo on the transaction (the canvas said "photo not kept"); build both flows (saving a bill and splitting).
+- **Split maths** (`split_math.dart`): paise-exact, leftovers to the payer; the canvas's own numbers come out (Riya ₹506, Kabir ₹484, you ₹396).
+- **Not built:** EVEN and EXACT splits (coined. has them today; the switch shows them), PAY QR, Income, real contacts, sharing the request (copied to the clipboard instead: sharing needs a new dependency). Fonts and icons are still stand-ins (system font, Material icons).
+- Tests: 68 pass (the preview's rewritten for the new model).
+- **Checked on the emulator (9 Dec, x86_64 release):** Home and its chips; the Chai Kona transaction and split (units 1/2/0 gave Riya ₹682 and Kabir ₹308, sums exact); the charge rule sheet (₹63 → ₹18/₹31/₹14); Riya's screen; the scanner → gallery → Frullato bill, added to the ₹330 payment without asking, photo kept, Undo; a ₹552 bill on the ₹330 payment ("You paid ₹222 less", nothing pre-picked); a bill with no payment → a new transaction → Split by items. Fixed while checking: stacked avatars were clipped; your own avatar disappeared on the selected chip.
+- **Seen, not fixed (parser):** "Brownie Loaded" (a name wrapped onto two lines) became "Brownie" + "Loaded Strawberry Delight"; the synthetic bill's item names keep stray numbers ("Amul Butter 500g 1 285.0e"). Both can be edited in Bill items. The "Which payment?" list (two candidates) was not shown on the emulator; there's no matching photo there. It is covered by tests.
+

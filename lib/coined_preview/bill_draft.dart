@@ -1,167 +1,129 @@
-// Pure Dart. The bill as the user reviews it before it goes into a
-// transaction: the parser's reading, every field editable, and a sum check
-// that is worked out again after each edit.
+// Pure Dart. The parser's reading turned into what coined. keeps on a
+// transaction (items with quantities, tax and charge lines), plus the money
+// helpers the screens share.
 
 import '../parser/bill_parser.dart';
 import 'ledger.dart';
 
-class DraftItem {
-  DraftItem({required this.name, required this.amountPaise, this.unsure});
-
-  String name;
-  int amountPaise;
-
-  /// The parser's reason for doubting this item; cleared when the user edits
-  /// it.
-  String? unsure;
-}
-
-class DraftTax {
-  DraftTax({required this.label, required this.amountPaise});
-
-  String label;
-  int amountPaise;
-}
-
-/// How the bill adds up after the user's edits.
-class DraftCheck {
-  const DraftCheck({
-    required this.itemsPaise,
-    required this.taxPaise,
-    required this.discountPaise,
-    required this.roundOffPaise,
-    required this.totalPaise,
-    required this.taxIncluded,
-    required this.differencePaise,
-  });
-
-  final int itemsPaise;
-  final int taxPaise;
-  final int discountPaise;
-  final int roundOffPaise;
-  final int? totalPaise;
-
-  /// Tax is already inside the item prices (the bill adds up without it).
-  final bool taxIncluded;
-
-  /// total − computed; null without a total or items.
-  final int? differencePaise;
-
-  bool get ran => differencePaise != null;
-  bool get passed => ran && differencePaise!.abs() <= sumTolerancePaise;
-}
-
-class BillDraft {
-  BillDraft({
+/// A bill as read from a photo, before it is saved: the bill itself, and the
+/// header fields a new transaction needs.
+class ReadBill {
+  ReadBill({
+    required this.bill,
     this.merchant = '',
     this.date,
     this.totalPaise,
-    List<DraftItem>? items,
-    List<DraftTax>? taxes,
-    this.discountPaise = 0,
-    this.roundOffPaise = 0,
     Map<String, String>? unsure,
-  }) : items = items ?? [],
-       taxes = taxes ?? [],
-       unsure = unsure ?? {};
+  }) : unsure = unsure ?? {};
 
-  /// The parser's reading. Unsure fields keep the parser's reason in
-  /// [unsure] (keys: merchant, date, total) until the user edits them.
-  factory BillDraft.fromParsed(ParsedBill bill) {
+  /// The parser's reading. Unsure lines keep the parser's reason; header
+  /// fields keep theirs in [unsure] (merchant, date, total).
+  factory ReadBill.fromParsed(
+    ParsedBill p, {
+    String? imagePath,
+    DateTime? now,
+  }) {
     String? why(Field<Object?> f) =>
         f.sure ? null : (f.reasons.isEmpty ? 'not found' : f.reasons.first);
-    final d = bill.date.value;
-    return BillDraft(
-      merchant: bill.merchant.value ?? '',
-      date: d == null
-          ? null
-          : DateTime(d.year, d.month, d.day, d.hour ?? 0, d.minute ?? 0),
-      totalPaise: bill.total.value,
+    final d = p.date.value;
+    final bill = TxnBill(
+      imagePath: imagePath,
+      readAt: now ?? DateTime.now(),
       items: [
-        for (final i in bill.items)
-          DraftItem(
+        for (final i in p.items)
+          TxnItem(
             name: i.name,
             amountPaise: i.amountPaise,
+            qty: _wholeQty(i.quantityMilli),
             unsure: i.sure ? null : i.reasons.first,
           ),
       ],
-      taxes: [
-        for (final t in bill.taxes)
-          DraftTax(label: t.label, amountPaise: t.amountPaise),
+      charges: [
+        for (final t in p.taxes)
+          TxnCharge(
+            label: t.rateBasisPoints == null
+                ? t.label
+                : '${t.label} ${_percent(t.rateBasisPoints!)}',
+            amountPaise: t.amountPaise,
+            unsure: t.sure ? null : t.reasons.first,
+          ),
+        if (p.discount.found && p.discount.value != 0)
+          TxnCharge(
+            label: 'Discount',
+            amountPaise: -p.discount.value!.abs(),
+            unsure: why(p.discount),
+          ),
+        if (p.roundOff.found && p.roundOff.value != 0)
+          TxnCharge(
+            label: 'Round-off',
+            amountPaise: p.roundOff.value!,
+            unsure: why(p.roundOff),
+          ),
       ],
-      discountPaise: bill.discount.value ?? 0,
-      roundOffPaise: bill.roundOff.value ?? 0,
+    );
+    final total = p.total.value;
+    markIncludedTax(bill, total);
+    return ReadBill(
+      bill: bill,
+      merchant: p.merchant.value ?? '',
+      date: d == null
+          ? null
+          : DateTime(d.year, d.month, d.day, d.hour ?? 0, d.minute ?? 0),
+      totalPaise: total,
       unsure: {
-        if (why(bill.merchant) != null) 'merchant': why(bill.merchant)!,
-        if (why(bill.date) != null) 'date': why(bill.date)!,
-        if (why(bill.total) != null) 'total': why(bill.total)!,
-        if (!bill.roundOff.sure && bill.roundOff.found)
-          'roundOff': bill.roundOff.reasons.first,
+        if (why(p.merchant) != null) 'merchant': why(p.merchant)!,
+        if (why(p.date) != null) 'date': why(p.date)!,
+        if (why(p.total) != null) 'total': why(p.total)!,
       },
     );
   }
 
-  /// A bill already on a transaction, opened again to edit. Merchant and
-  /// date come from the transaction.
-  factory BillDraft.fromAttachment(BillAttachment b, Txn txn) => BillDraft(
-    merchant: txn.merchant,
-    date: txn.at,
-    totalPaise: b.totalPaise ?? txn.amountPaise,
-    items: [
-      for (final i in b.items)
-        DraftItem(name: i.name, amountPaise: i.amountPaise),
-    ],
-    taxes: [
-      for (final t in b.taxes)
-        DraftTax(label: t.label, amountPaise: t.amountPaise),
-    ],
-    discountPaise: b.discountPaise,
-    roundOffPaise: b.roundOffPaise,
-  );
-
+  final TxnBill bill;
   String merchant;
   DateTime? date;
+
+  /// The total printed on the bill.
   int? totalPaise;
-  final List<DraftItem> items;
-  final List<DraftTax> taxes;
-  int discountPaise;
-  int roundOffPaise;
   final Map<String, String> unsure;
-
-  int get itemsPaise => items.fold(0, (s, i) => s + i.amountPaise);
-  int get taxPaise => taxes.fold(0, (s, t) => s + t.amountPaise);
-
-  /// items + tax − discount + round-off against the total, trying tax added
-  /// and tax already in the prices; the closer one wins.
-  DraftCheck get check {
-    final total = totalPaise;
-    int? diff;
-    var included = false;
-    if (total != null && items.isNotEmpty) {
-      final added =
-          total - (itemsPaise + taxPaise - discountPaise + roundOffPaise);
-      final inPrices = total - (itemsPaise - discountPaise + roundOffPaise);
-      included = taxPaise > 0 && inPrices.abs() < added.abs();
-      diff = included ? inPrices : added;
-    }
-    return DraftCheck(
-      itemsPaise: itemsPaise,
-      taxPaise: taxPaise,
-      discountPaise: discountPaise,
-      roundOffPaise: roundOffPaise,
-      totalPaise: total,
-      taxIncluded: included,
-      differencePaise: diff,
-    );
-  }
-
-  /// Ready to save: a merchant, a date and a total above zero.
-  List<String> get missing => [
-    if (merchant.trim().isEmpty) 'merchant',
-    if (date == null) 'date',
-    if (totalPaise == null || totalPaise! <= 0) 'amount',
-  ];
 }
+
+/// Tax lines already inside the item prices (common on supermarket bills):
+/// when the items alone come closer to [totalPaise] than items + tax, the
+/// tax lines are marked included, so they are shown but not added.
+void markIncludedTax(TxnBill bill, int? totalPaise) {
+  if (totalPaise == null || bill.items.isEmpty) return;
+  bool isTax(TxnCharge c) =>
+      RegExp(r'gst|vat|cess|tax', caseSensitive: false).hasMatch(c.label);
+  final taxes = bill.charges.where(isTax).toList();
+  if (taxes.isEmpty) return;
+  for (final c in taxes) {
+    c.included = false;
+  }
+  final added = (totalPaise - bill.totalPaise).abs();
+  final taxPaise = taxes.fold(0, (s, c) => s + c.amountPaise);
+  final inPrices = (totalPaise - (bill.totalPaise - taxPaise)).abs();
+  if (inPrices < added) {
+    for (final c in taxes) {
+      c.included = true;
+    }
+  }
+}
+
+int _wholeQty(int? milli) {
+  if (milli == null || milli <= 0 || milli % 1000 != 0) return 1;
+  final q = milli ~/ 1000;
+  return q > 99 ? 1 : q;
+}
+
+String _percent(int bp) {
+  final whole = bp ~/ 100, frac = bp % 100;
+  if (frac == 0) return '$whole%';
+  final f = frac % 10 == 0 ? '${frac ~/ 10}' : frac.toString().padLeft(2, '0');
+  return '$whole.$f%';
+}
+
+/// Within ₹1, a bill and a payment count as the same amount (round-off).
+const sumTolerancePaise = 100;
 
 /// "1,292.50" or "₹1,292" style input to paise. Accepts commas, a ₹ or Rs
 /// prefix and up to two decimals; null if it isn't an amount.
@@ -197,4 +159,12 @@ String formatRupees(int paise, {bool decimals = false, bool sign = false}) {
   final frac = (decimals || p != 0) ? '.${p.toString().padLeft(2, '0')}' : '';
   final prefix = neg ? '−' : (sign ? '+' : '');
   return '$prefix₹$grouped$frac';
+}
+
+/// An amount for a text field: "1292.50", "-0.80", "1292".
+String plainRupees(int paise) {
+  final r = paise.abs() ~/ 100;
+  final p = paise.abs() % 100;
+  final s = p == 0 ? '$r' : '$r.${p.toString().padLeft(2, '0')}';
+  return paise < 0 ? '-$s' : s;
 }

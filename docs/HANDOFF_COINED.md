@@ -10,7 +10,7 @@ Status when written (5 Dec 2026): Phases 1–3 built; set B (synthetic) measured
 |---|---|---|
 | The parser | `lib/parser/` (all files) | Pure Dart: no Flutter, no ML Kit imports. Copy as is, with `test/parser/` and its fixtures. |
 | OCR wrapper | `lib/services/ocr_service.dart`, `lib/models/ocr_result.dart` | One `TextRecognizer(latin)` for the app's life; converts ML Kit's result to plain data so the parser never sees the plugin. |
-| The review flow | `lib/coined_preview/` | **As a reference, not code to copy:** it uses stand-ins for coined.'s tokens, transactions and categories. Rebuild it with coined.'s `AppTheme`, `CoinedPageScaffold`, `coined_card`, `coined_segmented_control`, `coined_field` and Lucide icons. `bill_draft.dart` (editable bill + live sum check) and the matching in `ledger.dart` are pure Dart and can be copied. |
+| The bill and split flow | `lib/coined_preview/` | **As a reference, not code to copy:** it uses stand-ins for coined.'s tokens, transactions and categories. Rebuild it with coined.'s `AppTheme`, `CoinedPageScaffold`, `coined_card`, `coined_segmented_control`, `coined_field` and Lucide icons. `split_math.dart`, `bill_draft.dart` (the parser's reading → items and charges) and the matching in `ledger.dart` are pure Dart and can be copied. |
 | **Not** | `lib/eval/`, `tool/`, `bills/`, `data/` | Test-app only. The Hugging Face dataset (set B) must never go into coined. (licence unspecified). |
 
 **Dependencies:** `google_mlkit_text_recognition` and `google_mlkit_document_scanner`. coined. already has `image_picker` if it needs gallery import.
@@ -23,21 +23,29 @@ Status when written (5 Dec 2026): Phases 1–3 built; set B (synthetic) measured
 
 ## 2. The flow in coined.
 
-1. **Scan bill** (from the scan button or a transaction's detail) opens Google's document scanner. It auto-crops and flattens, and imports from the gallery too.
-2. **OCR + parser** run on the phone (under ½ s).
-3. **Review screen** (`review_bill_screen.dart`):
-   - the bill photo (tap for full screen) beside what was read;
-   - **every field editable**: merchant, amount paid, date, category, items (add, edit, remove), tax lines, discount, round-off;
-   - fields the parser wasn't sure of are yellow, with the reason under them; editing a field clears its flag;
-   - a **sum check that follows the edits**: "Adds up. Items ₹1,230.00 + tax ₹61.50 + round-off ₹0.50 = ₹1,292.00" or "Doesn't add up yet … (₹8.50 short). Fix an amount, or save anyway: the amount paid is what counts."
-4. **Save to:** `NEW TRANSACTION` / `ADD TO EXISTING`.
-   - **Add to existing** lists **likely matches** first: same amount within ₹1 and within 3 days of the bill's date, closest first, labelled "Likely match · Same amount, same day". Then the other transactions of the 30 days around the bill.
-   - If a likely match exists, the screen **starts on Add to existing with it selected**, so a bill for a UPI payment coined. already logged isn't counted twice. Choosing New transaction then shows a warning.
-   - **New transaction** needs a merchant, a date and an amount; its source is "Bill scan".
-5. **Transaction detail** shows the bill, with **Edit bill**.
-6. **Edit bill** opens the same review screen on the saved bill (items, tax lines, discount, round-off, the bill's total, with the live sum check), then saves it back; the card then says "Edited …". It also has **Remove bill** (deletes the photo and items; the transaction stays).
-   - A transaction made **from** the bill (source "Bill scan"): its merchant, amount, date and category are the bill's, so they are edited there too.
-   - A bill on a UPI/SMS transaction: only the bill changes; the payment's own amount, date and merchant never do.
+Built in `lib/coined_preview/` from the owner's design canvas **"coined. · Split by items"** (claude.ai, 7–8 Dec 2026), with one change the owner chose: the **bill photo is kept** with the transaction (the canvas said "photo not kept").
+
+**Two ways in, from Home:**
+- **A. The scan button** opens the scanner with a **PAY QR / SCAN BILL** switch. Bill mode: shutter (Google's document scanner), Gallery, Type items. **+ Add transaction** has the same "Have the bill? Scan bill / Type items" card above the manual form.
+- **B. Recent activity:** a debit with no bill shows an **Add bill** chip (only Food, Groceries, Shopping; long-press stops it for that merchant). The transaction then shows an **Add the bill** card: Scan bill / Type items / gallery.
+
+**After reading** (OCR + parser on the phone, under ½ s):
+1. **Which payment?** Payments within 3 days and an amount within ₹20 or 2%, that have no bill yet, are candidates.
+   - **Exactly one, and it is clear** (same amount ±₹1, within a day): the bill goes to it without asking; Bill items says "Found your payment … · Not this", and the saved transaction shows **Undo**.
+   - **More than one:** "Bill read · Which payment is this bill for?", best first ("Same amount and shop"), plus **None of these** (a new transaction).
+   - **None:** a new transaction (source "Bill scan").
+2. **Bill items** (`bill_items_screen.dart`): ITEM / QTY / AMOUNT rows, all editable; fields the phone wasn't sure of in yellow ("2 fields to check"); TAX & CHARGES with + Discount / Packaging / Delivery / Tip / Round-off; tax lines can be marked "already in the item prices". The totals card says **"Matches the ₹2,148 you paid"** or how far off it is. A new transaction also asks shop, amount paid, date and category.
+3. **Bill ≠ payment** (more than ₹1 off): a sheet, nothing pre-picked, Continue waits for a choice: *a tip I added* (Tip line, only you pay), *extra charges, share them* (Other charges, in proportion), *an amount on the bill is wrong* (back to fix). Less paid: *a discount at the counter*. Within ₹1, a Round-off line is added silently.
+4. **Save, no split** or **Split by items**. Splitting is optional, never required.
+5. **The transaction** (`txn_screen.dart`): the toast ("Bill added to your ₹2,148 UPI payment · Undo"), "All yours · counts toward Groceries" or "Your share ₹396", the **bill photo** (tap to zoom), the items (first 6, "Show all"), charges, total, "GST is included in the item prices" when so. **Edit** reopens Bill items; **Remove bill** asks first and names what goes ("The ₹2,148 payment stays").
+6. **Split by items** (`split_screen.dart`): pick a person (+ Add from friends), tap their items; ticking several people shares an item equally; **Split by units** for quantities (1 of 3 coffees); each charge **in proportion** (default), **equally** or **only me**, with a "use for every charge" box. A pinned summary shows each share; **Save split** stays off until every item has someone; **Rest is mine** gives you the leftovers.
+7. **A person** (`person_screen.dart`): what they owe, their items per split, the request message (copied to share from your own apps; nothing goes through a server), Settle all. Once someone has paid back, that split's items and assignments **lock**.
+
+**Split maths** (`split_math.dart`, pure Dart): items by units, charges by their rule, worked in thousandths of a paisa and rounded to the nearest paisa; **leftover paise go to the payer**, so the shares always add up to the bill exactly. Checked against the canvas: Riya ₹506, Kabir ₹484, you ₹396 on the ₹1,386 Chai Kona Café bill.
+
+**Header and nav rule (canvas):** back, title, avatar on every pushed screen; the nav bar on destinations (Home, a transaction, a person), hidden in flows you finish (items, split, match).
+
+**New design-system tokens (canvas, 8 Dec):** warning-soft #FFF6DA, warning-text #6B4E00, success-soft #E2F4EC, success-text #1F7A56, violet-text #5E4FB0, rose-text #C24E63.
 
 ### Why the sum check fails often, and why editing is the answer
 
@@ -58,7 +66,7 @@ A transaction can carry **one or more bill images**. When the user opens a trans
 
 **Storage (proposal):**
 - **Images:** copy into coined.'s **app-private** storage (`getApplicationDocumentsDirectory()/bills/<txnId>_<n>.jpg`), never the gallery or shared storage. Write a new file rather than `File.copy`: the scanner's output is owner-only (0600) and `copy` keeps that mode. Consider downscaling to ~1600 px on the long side and JPEG quality ~80 (a phone photo is 1–12 MB; a readable bill needs far less). Make a small thumbnail for lists.
-- **Table** (fit to coined.'s schema): `bill_attachments(id, transaction_id → transactions, image_path, thumb_path, bill_total_paise, discount_paise, round_off_paise, merchant_read, bill_date, items_json, taxes_json, parsed_json, created_at, edited_at)`. Amounts in paise (int), as coined.'s splits already do. `items_json`: `[{name, amount_paise, qty_milli?, rate_paise?}]`.
+- **Tables** (the canvas's data model, beside today's split tables): `transaction_items(id, transaction_id, position, name, quantity, unit_price_paise?, amount_paise, source scan/manual)`; `transaction_charges(id, transaction_id, kind cgst/sgst/igst/service/packaging/delivery/discount/round_off/tip/other, label, amount_paise signed, share_rule proportional/equal/payer, included_in_prices)`; `item_assignments(id, item_id, person_id null = you, units)`; `splits.basis` even/exact/items. Shares are still written to `split_shares`, so paybacks, the matcher, Request and Person work unchanged. For the photo: `bill_photos(id, transaction_id, image_path, thumb_path, read_at, edited_at)`. Amounts in paise (int).
 - **Delete** the files with the transaction, and when a bill is removed. Tell the user if a transaction they delete has a bill.
 - **Backup/export:** decide whether bills are included (size), and say so in settings.
 - **Different amounts:** the bill's total may differ from the transaction (tip, split, part payment). Keep both and show a note: "The bill says ₹x; this transaction is ₹y."

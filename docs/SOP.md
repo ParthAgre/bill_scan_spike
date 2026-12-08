@@ -188,11 +188,13 @@ dart run tool/run_eval.dart A=bills/setA B=data/sets/B --out bills/reports/lapto
 
 ## 8. The coined. preview
 
-After a bill is read, **Use in coined.** (bottom right of the result screen) shows what coined. would do with it:
+**coined. preview** on the home screen opens coined.'s Home with sample transactions (from the design canvas "coined. · Split by items", plus some that match the owner's test bills). After a bill is read here, **Use in coined.** (bottom right of the result screen) joins the same flow.
 
-1. **Check and fix** the fields. Yellow ones are those the parser wasn't sure of. Items, tax lines, discount and round-off can be edited, added or removed. The green or yellow panel shows whether the bill adds up after your edits.
-2. **Save to:** NEW TRANSACTION, or ADD TO EXISTING. A transaction with the same amount (within ₹1) within 3 days is offered first as a **likely match** and chosen for you.
-3. The transaction opens with the **bill** on it: the photo (tap for full screen) and its items.
+1. **Scan:** the violet scan button › SCAN BILL › shutter (or Gallery, or Type). Or **+ Add transaction › Scan bill**, or a Recent activity row with an **Add bill** chip › Scan bill.
+2. **Which payment?** One clear match (same amount ±₹1, within a day) is picked for you ("Found your payment · Not this"). Several: choose one, or None of these.
+3. **Bill items:** fix the yellow fields, add or remove lines. The totals card says whether it matches what you paid; if not, a sheet asks what the difference was.
+4. **Save, no split** or **Split by items** (pick a person, tap their items; Split by units; tap a charge to change how it's shared; Rest is mine; Save split).
+5. The transaction shows the bill photo (tap to zoom), the items, the split, **Edit** and **Remove bill**. Tap a person to see what they owe and copy the request.
 
-**coined. preview: transactions** on the home screen lists the sample transactions; open one to see its bill. The reset icon (top right) puts the samples back and deletes the bills added. Everything stays in the app's `coined_preview/` folder. These are not real coined. transactions.
+**Profile › Reset sample data** puts the samples back and deletes the bills and photos added. Everything stays in the app's `coined_preview/` folder. These are not real coined. transactions.
 
