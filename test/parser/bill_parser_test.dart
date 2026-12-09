@@ -60,7 +60,9 @@ void main() {
         bill.items[1].quantityMilli,
         2000,
       ); // OCR missed "2": amount ÷ rate
-      expect(bill.items[2].name, startsWith('Fortune Sunflower Oil 1L'));
+      expect(bill.items[0].name, 'Amul Butter 500g'); // "1 285.0e" read off
+      expect(bill.items[0].ratePaise, 28500);
+      expect(bill.items[2].name, 'Fortune Sunflower Oil 1L');
       expect(bill.items[2].notes, contains('name joined from two lines'));
       // The "3" was read with confidence 0.44.
       expect(bill.items[3].sure, isFalse);
@@ -378,6 +380,75 @@ void main() {
       ], conf: 0.3),
     );
     expect(bill.total.reasons, contains('low OCR confidence'));
+  });
+
+  group('wrapped item names: which item gets the second line', () {
+    test('numbered items, amounts on the first line: it ends the item above '
+        '(the owner\'s Frullato bill)', () {
+      final bill = parseBill(
+        rowsOf([
+          [(20, 'Frullato JM road')],
+          [(20, 'No.Item'), (250, 'Qty.'), (320, 'Price Amount')],
+          [(20, '1 Brownie'), (250, '1 140.00 140.00')],
+          [(40, 'Loaded')],
+          [(20, '2 Strawberry'), (250, '1 190.00 190.00')],
+          [(40, 'Delight')],
+          [(20, 'Grand Total 330.00')],
+        ]),
+      );
+      expect(bill.items.map((i) => (i.name, i.amountPaise)), [
+        ('Brownie Loaded', 14000),
+        ('Strawberry Delight', 19000),
+      ]);
+    });
+
+    test(
+      'numbered items, amounts on the last line: it starts the item below',
+      () {
+        final bill = parseBill(
+          rowsOf([
+            [(20, 'Shop')],
+            [(20, 'No Item'), (250, 'Qty Rate Amount')],
+            [(20, '1 Paneer Tikka'), (250, '1 240.00 240.00')],
+            [(20, '2 Veg Club')],
+            [(40, 'Sandwich'), (250, '1 220.00 220.00')],
+            [(20, 'Total 460.00')],
+          ]),
+        );
+        expect(bill.items.map((i) => i.name), [
+          'Paneer Tikka',
+          'Veg Club Sandwich',
+        ]);
+      },
+    );
+
+    test('quantity first, no serials: still joined to the item below', () {
+      final bill = parseBill(
+        rowsOf([
+          [(20, 'Shop')],
+          [(20, 'Qty Item'), (300, 'Amount')],
+          [(20, '2 Tea'), (300, '40.00')],
+          [(20, 'Masala')],
+          [(20, '1 Dosa'), (300, '90.00')],
+          [(20, 'Total 130.00')],
+        ]),
+      );
+      expect(bill.items.map((i) => i.name).last, 'Masala Dosa');
+    });
+
+    test('"285.0e": a 0 read as e is repaired, so it is a rate, not name', () {
+      final bill = parseBill(
+        rowsOf([
+          [(20, 'Shop')],
+          [(20, 'Item'), (300, 'Qty Rate'), (430, 'Amount')],
+          [(20, 'Amul Butter 500g 1 285.0e'), (430, '285.00')],
+          [(20, 'Total'), (430, '285.00')],
+        ]),
+      );
+      final item = bill.items.single;
+      expect(item.name, 'Amul Butter 500g');
+      expect((item.quantityMilli, item.ratePaise), (1000, 28500));
+    });
   });
 
   group('real-bill patterns (hand-built, after the owner\'s first bills)', () {

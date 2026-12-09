@@ -51,13 +51,25 @@ final _number = RegExp(
 // letters on either side ("1O5.0O" but not "TOTAL").
 final _digitLike = RegExp(r'(?<![A-Za-z])[\dOo][\dOo,.]*[\dOo](?![A-Za-z])');
 
-/// Repairs O/o read in place of 0 inside numbers ("1O5.0O" → "105.00"). Only
-/// runs with at least two real digits are touched, so words are left alone.
-String repairDigits(String text) => text.replaceAllMapped(_digitLike, (m) {
-  final run = m.group(0)!;
-  final digits = RegExp(r'\d').allMatches(run).length;
-  return digits >= 2 ? run.replaceAll(RegExp('[Oo]'), '0') : run;
-});
+// Two decimals where a 0 was read as "e" in a monospace font ("285.0e",
+// "165.e0"). Only right after a decimal point, so words are left alone.
+final _eDecimals = RegExp(r'(?<![A-Za-z\d.])(\d+\.)([\de]{2})(?![A-Za-z\d])');
+
+/// Repairs O/o read in place of 0 inside numbers ("1O5.0O" → "105.00"), and
+/// e read as 0 in the two decimals ("285.0e" → "285.00"). Only runs with at
+/// least two real digits are touched, so words are left alone.
+String repairDigits(String text) => text
+    .replaceAllMapped(_digitLike, (m) {
+      final run = m.group(0)!;
+      final digits = RegExp(r'\d').allMatches(run).length;
+      return digits >= 2 ? run.replaceAll(RegExp('[Oo]'), '0') : run;
+    })
+    .replaceAllMapped(
+      _eDecimals,
+      (m) => m[2]!.contains(RegExp(r'\d'))
+          ? '${m[1]}${m[2]!.replaceAll('e', '0')}'
+          : m[0]!,
+    );
 
 // "₹140.00" read as "E140.00"/"F140.00"/"T140.00"/"Z140.00", or "Rs140.00" glued: blank the
 // prefix so the amount is not taken as glued to a word.

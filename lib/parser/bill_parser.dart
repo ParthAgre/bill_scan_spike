@@ -490,8 +490,12 @@ List<BillItem> _items(
 
   // Remaining name-only rows are wrapped names: joined to the item right
   // after them (name first, numbers on the last line), else the one before.
+  // Exception: between serials n and n+1 ("1 Brownie … 140.00" / "Loaded" /
+  // "2 Strawberry … 190.00") the next item starts with its own serial, so
+  // the line ends item n (numbers on the first line).
   final items = <BillItem>[];
   String? pending;
+  int? lastSerial;
   for (var i = 0; i < entries.length; i++) {
     if (used.contains(i)) continue;
     final e = entries[i];
@@ -503,6 +507,7 @@ List<BillItem> _items(
         pending = null;
       }
       items.add(item);
+      lastSerial = _serialOf(e.row.text);
       continue;
     }
     final text = _itemName(e.row.text);
@@ -510,7 +515,13 @@ List<BillItem> _items(
         i + 1 < entries.length &&
         !used.contains(i + 1) &&
         entries[i + 1].item != null;
-    if (nextIsItem) {
+    final nextSerial = nextIsItem ? _serialOf(entries[i + 1].row.text) : null;
+    final endsPrevious =
+        pending == null &&
+        items.isNotEmpty &&
+        lastSerial != null &&
+        nextSerial == lastSerial + 1;
+    if (nextIsItem && !endsPrevious) {
       pending = pending == null ? text : '$pending $text';
     } else if (items.isNotEmpty) {
       items.last.name = '${items.last.name} $text'.trim();
@@ -518,6 +529,12 @@ List<BillItem> _items(
     }
   }
   return items;
+}
+
+/// The serial number a row starts with ("2 Strawberry" → 2), if any.
+int? _serialOf(String text) {
+  final m = _leadingSerial.firstMatch(text);
+  return m == null ? null : int.parse(RegExp(r'\d+').firstMatch(m[0]!)![0]!);
 }
 
 /// An item name without a leading serial number or HSN code.

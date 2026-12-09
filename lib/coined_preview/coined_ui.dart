@@ -611,10 +611,17 @@ class CoinedNavBar extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 ExcludeSemantics(
-                  child: Text(
-                    label,
-                    style: CoinedText.label.copyWith(
-                      color: on ? CoinedColors.violet : CoinedColors.inkSoft,
+                  // One line, shrunk to fit with a large system font size
+                  // ("Transactions" wrapped on the owner's phone).
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: CoinedText.label.copyWith(
+                        color: on ? CoinedColors.violet : CoinedColors.inkSoft,
+                      ),
                     ),
                   ),
                 ),
