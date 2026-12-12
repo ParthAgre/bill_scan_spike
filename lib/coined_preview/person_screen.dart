@@ -42,7 +42,12 @@ class _PersonScreenState extends State<PersonScreen> {
         continue;
       }
       if (s.settled.contains(widget.personId)) continue;
-      open.add(_Open(t, splitShares(b, s).of(widget.personId)));
+      open.add(
+        _Open(
+          t,
+          splitShares(b, s, totalPaise: t.amountPaise).of(widget.personId),
+        ),
+      );
     }
     if (mounted) setState(() => _open = open);
   }

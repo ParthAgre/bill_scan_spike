@@ -146,7 +146,7 @@ class _TxnScreenState extends State<TxnScreen> {
     final bill = txn.bill;
     final split = txn.split;
     final result = bill != null && split != null
-        ? splitShares(bill, split)
+        ? splitShares(bill, split, totalPaise: txn.amountPaise)
         : null;
     return CoinedPage(
       title: 'Transaction',

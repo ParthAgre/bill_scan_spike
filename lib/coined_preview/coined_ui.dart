@@ -733,7 +733,11 @@ class InitialAvatar extends StatelessWidget {
     (CoinedColors.successSoft, CoinedColors.successText),
     (CoinedColors.warningSoft, CoinedColors.warningText),
   ];
-  return palette[id.codeUnits.fold(0, (s, c) => s + c) % palette.length];
+  // The sample friends in the design's colours (Riya lilac, Kabir peach);
+  // anyone else by a hash of the id.
+  const fixed = {'riya': 0, 'kabir': 1, 'aditi': 2, 'sameer': 3};
+  return palette[fixed[id] ??
+      id.codeUnits.fold(0, (s, c) => s + c) % palette.length];
 }
 
 /// A radio card: a ring that fills violet when chosen, a title, a line of

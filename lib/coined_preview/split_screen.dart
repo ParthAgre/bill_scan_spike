@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 
 import 'bill_draft.dart';
-import 'bill_items_screen.dart';
 import 'coined_ui.dart';
 import 'ledger.dart';
 import 'ledger_store.dart';
 import 'split_math.dart';
 
-/// "Split form v2 · pick a person, pinned summary": pick a person, tap their
-/// items; ticking two or three people shares an item equally, "Split by
-/// units" gives out a quantity; each charge has a sharing rule. Save stays
-/// off until every item has someone; "Rest is mine" gives you the leftovers.
+/// Split form v3 ("coined. · Split by items", 12 Dec 2026): everything starts
+/// as yours; each item has name chips (two or three names share it equally)
+/// or, for a quantity, a − / + row per person; a note line says what's
+/// happening; the pinned bar shows each person's total. Save stays off until
+/// every item and unit has someone and someone else is on the bill.
 class SplitScreen extends StatefulWidget {
   const SplitScreen({super.key, required this.txn});
   final Txn txn;
@@ -26,11 +26,15 @@ class _SplitScreenState extends State<SplitScreen> {
   late final List<String> _people = [
     ...txn.split?.people ?? [me],
   ];
+
+  /// An existing split reloads its assignments; a new one starts all yours.
   late final List<Map<String, int>> _assign = [
     for (var i = 0; i < bill.items.length; i++)
-      {...?(i < (txn.split?.assign.length ?? 0) ? txn.split!.assign[i] : null)},
+      if (txn.split != null && i < txn.split!.assign.length)
+        {...txn.split!.assign[i]}
+      else
+        {me: bill.items[i].qty},
   ];
-  late String _who = _people.firstWhere((p) => p != me, orElse: () => me);
 
   TxnSplit get _split => TxnSplit(
     people: _people,
@@ -40,41 +44,34 @@ class _SplitScreenState extends State<SplitScreen> {
 
   String _name(String id) => LedgerStore.person(id).name;
 
-  Widget _avatar(String id, double size, {bool ring = false}) {
+  Widget _avatar(String id, double size) {
     final (bg, fg) = personColors(id);
-    return Container(
-      decoration: ring
-          ? BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: CoinedColors.white, width: 2),
-            )
-          : null,
-      child: InitialAvatar(
-        initial: LedgerStore.person(id).initial,
-        bg: bg,
-        fg: fg,
-        // The ring sits inside [size], so stacked avatars aren't clipped.
-        size: ring ? size - 4 : size,
-      ),
+    return InitialAvatar(
+      initial: LedgerStore.person(id).initial,
+      bg: bg,
+      fg: fg,
+      size: size,
     );
   }
 
-  void _toggle(int i) {
-    setState(() {
-      final w = _assign[i];
-      if ((w[_who] ?? 0) > 0) {
-        w.remove(_who);
-      } else {
-        // Back to an equal share if the item had been split by units.
-        if (w.values.any((u) => u > 1)) w.updateAll((_, _) => 1);
-        w[_who] = 1;
-      }
-    });
-  }
+  // ------------------------------------------------------------- actions
 
-  void _restIsMine() => setState(() {
-    for (final w in _assign) {
-      if (w.values.every((u) => u == 0)) w[me] = 1;
+  void _toggle(int i, String p) => setState(() {
+    final w = _assign[i];
+    if ((w[p] ?? 0) > 0) {
+      w.remove(p);
+    } else {
+      w[p] = 1;
+    }
+  });
+
+  void _step(int i, String p, int by) => setState(() {
+    final w = _assign[i];
+    final n = (w[p] ?? 0) + by;
+    if (n <= 0) {
+      w.remove(p);
+    } else {
+      w[p] = n;
     }
   });
 
@@ -98,6 +95,7 @@ class _SplitScreenState extends State<SplitScreen> {
           for (final p in left)
             ListTile(
               contentPadding: EdgeInsets.zero,
+              minTileHeight: 56,
               leading: _avatar(p.id, 40),
               title: Text(p.name, style: CoinedText.subheading),
               onTap: () => Navigator.of(c).pop(p.id),
@@ -105,129 +103,36 @@ class _SplitScreenState extends State<SplitScreen> {
         ],
       ),
     );
-    if (id == null) return;
-    setState(() {
-      _people.add(id);
-      _who = id;
-    });
+    if (id != null) setState(() => _people.add(id));
   }
 
-  Future<void> _units(int i) async {
-    final item = bill.items[i];
-    final n = {for (final p in _people) p: _assign[i][p] ?? 0};
-    // Ticked people start with one unit each.
-    final used0 = n.values.fold(0, (s, u) => s + u);
-    if (used0 > item.qty) n.updateAll((_, _) => 0);
-    final each = item.amountPaise ~/ item.qty;
-    final done = await showCoinedSheet<bool>(context, (c, set) {
-      final used = n.values.fold(0, (s, u) => s + u);
-      return Column(
+  Future<void> _removePerson(String p) async {
+    final ok = await showCoinedSheet<bool>(
+      context,
+      (c, _) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('${item.name} × ${item.qty}', style: CoinedText.title),
+          Text('Take ${_name(p)} off this split?', style: CoinedText.title),
           const SizedBox(height: 4),
-          Text(
-            '${formatRupees(each)} each · ${formatRupees(item.amountPaise)} '
-            'in all. Who had how many?',
+          const Text(
+            'Items only they had go back to having no one.',
             style: CoinedText.bodySoft,
-          ),
-          const SizedBox(height: 12),
-          for (final p in _people)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(
-                children: [
-                  _avatar(p, 40),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(_name(p), style: CoinedText.subheading),
-                        Text(
-                          n[p]! == 0
-                              ? 'None'
-                              : '${n[p]} × ${formatRupees(each)} = '
-                                    '${formatRupees(each * n[p]!)}',
-                          style: CoinedText.bodySoft,
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton.outlined(
-                    tooltip: 'One less for ${_name(p)}',
-                    onPressed: n[p]! > 0
-                        ? () => set(() => n[p] = n[p]! - 1)
-                        : null,
-                    icon: const Icon(Icons.remove_rounded),
-                  ),
-                  SizedBox(
-                    width: 32,
-                    child: Text(
-                      '${n[p]}',
-                      textAlign: TextAlign.center,
-                      style: CoinedText.title.copyWith(fontSize: 20),
-                    ),
-                  ),
-                  IconButton.outlined(
-                    tooltip: 'One more for ${_name(p)}',
-                    onPressed: used < item.qty
-                        ? () => set(() => n[p] = n[p]! + 1)
-                        : null,
-                    icon: const Icon(Icons.add_rounded),
-                  ),
-                ],
-              ),
-            ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: used == item.qty
-                  ? CoinedColors.lilacTint
-                  : CoinedColors.warningSoft,
-              borderRadius: BorderRadius.circular(CoinedRadius.md),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$used of ${item.qty} assigned',
-                  style: CoinedText.subheading,
-                ),
-                Text(
-                  used == item.qty
-                      ? 'Each pays for what they had.'
-                      : '${item.qty - used} still to give to someone',
-                  style: CoinedText.body,
-                ),
-              ],
-            ),
           ),
           const SizedBox(height: 16),
           CoinedButton(
-            label: 'Done',
-            onPressed: used == item.qty
-                ? () => Navigator.of(c).pop(true)
-                : null,
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Splitting a shared plate instead? Close this and tick everyone.',
-            textAlign: TextAlign.center,
-            style: CoinedText.label,
+            label: 'Take ${_name(p)} off',
+            danger: true,
+            onPressed: () => Navigator.of(c).pop(true),
           ),
         ],
-      );
-    });
-    if (done != true) return;
+      ),
+    );
+    if (ok != true) return;
     setState(() {
-      _assign[i]
-        ..clear()
-        ..addAll({
-          for (final e in n.entries)
-            if (e.value > 0) e.key: e.value,
-        });
+      _people.remove(p);
+      for (final w in _assign) {
+        w.remove(p);
+      }
     });
   }
 
@@ -271,7 +176,7 @@ class _SplitScreenState extends State<SplitScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '${charge.label} · ${formatRupees(charge.amountPaise, decimals: charge.amountPaise % 100 != 0)}',
+            '${charge.label} · ${formatRupees(charge.amountPaise)}',
             style: CoinedText.title,
           ),
           const SizedBox(height: 4),
@@ -286,8 +191,8 @@ class _SplitScreenState extends State<SplitScreen> {
           option(
             ShareRule.equal,
             'Equally',
-            'Same amount for everyone in the split. Good for delivery or '
-                'packaging fees.',
+            'Same amount for everyone who had something. Good for delivery '
+                'or packaging fees.',
           ),
           option(
             ShareRule.payer,
@@ -320,6 +225,43 @@ class _SplitScreenState extends State<SplitScreen> {
     });
   }
 
+  /// "Change ›": the charges, each with its rule; tap one to change it.
+  Future<void> _charges() async {
+    final charges = bill.charges.where((c) => !c.included).toList();
+    if (charges.length == 1) return _chargeRule(charges.single);
+    final pick = await showCoinedSheet<TxnCharge>(
+      context,
+      (c, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Tax & charges', style: CoinedText.title),
+          const SizedBox(height: 4),
+          const Text(
+            'Tap a charge to choose how it\'s shared.',
+            style: CoinedText.bodySoft,
+          ),
+          const SizedBox(height: 8),
+          for (final ch in charges)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              minTileHeight: 56,
+              title: Text(ch.label, style: CoinedText.subheading),
+              subtitle: Text(_ruleText(ch.rule), style: CoinedText.bodySoft),
+              trailing: Text(
+                '${formatRupees(ch.amountPaise)} ›',
+                style: CoinedText.body.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: CoinedColors.violetText,
+                ),
+              ),
+              onTap: () => Navigator.of(c).pop(ch),
+            ),
+        ],
+      ),
+    );
+    if (pick != null) await _chargeRule(pick);
+  }
+
   Future<void> _save() async {
     // People with nothing are left out (you always stay).
     final keep = [
@@ -335,337 +277,500 @@ class _SplitScreenState extends State<SplitScreen> {
     if (mounted) Navigator.of(context).pop('Split saved.');
   }
 
-  Future<void> _editItems() async {
-    await Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        builder: (_) => BillItemsScreen(
-          read: ReadBill(
-            bill: bill.copy(),
-            merchant: txn.merchant,
-            date: txn.at,
-            totalPaise: txn.amountPaise,
-          ),
-          txn: txn,
-          editing: true,
-        ),
-      ),
-    );
-    if (!mounted) return;
-    setState(() {
-      while (_assign.length < bill.items.length) {
-        _assign.add({});
-      }
-      while (_assign.length > bill.items.length) {
-        _assign.removeLast();
-      }
-    });
-  }
+  // --------------------------------------------------------------- build
 
   @override
   Widget build(BuildContext context) {
-    final result = splitShares(bill, _split);
+    final result = splitShares(bill, _split, totalPaise: txn.amountPaise);
     final locked = txn.split?.locked ?? false;
+    final charges = bill.charges.where((c) => !c.included).toList();
     return CoinedPage(
       title: 'Split ${formatRupees(txn.amountPaise)}',
       subtitle: '${txn.merchant} · Paid by you',
       bottom: _summaryBar(result, locked),
       children: [
-        CoinedSegmented(
-          labels: const ['Even', 'Exact', 'Items'],
-          selected: 2,
-          onChanged: (i) {
-            if (i != 2) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'Even and exact are coined.\'s splits today; this test '
-                    'app has split by items only.',
-                  ),
-                ),
-              );
-            }
-          },
-        ),
-        const SizedBox(height: 12),
-        CoinedCard(
-          padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.receipt_long_rounded,
-                color: CoinedColors.violet,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '${bill.items.length} items from your bill\n',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      TextSpan(
-                        text: bill.scanned
-                            ? 'Scanned · photo kept on this phone'
-                            : 'Typed',
-                        style: const TextStyle(color: CoinedColors.inkSoft),
-                      ),
-                    ],
-                  ),
-                  style: CoinedText.body,
-                ),
-              ),
-              TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: CoinedColors.violetText,
-                ),
-                onPressed: locked ? null : _editItems,
-                child: const Text('Edit items'),
-              ),
-            ],
-          ),
-        ),
+        _modeToggle(),
+        const SizedBox(height: 14),
         if (locked) ...[
-          const SizedBox(height: 12),
           const CoinedNotice(
             icon: Icons.lock_outline_rounded,
             text:
                 'Someone has paid back, so the items and who had what are '
                 'locked.',
           ),
+          const SizedBox(height: 12),
         ],
-        const SectionLabel('1 · Pick a person'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final p in _people) _personChip(p),
-            if (_people.length <= LedgerStore.friends.length)
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 48),
-                  shape: const StadiumBorder(),
-                  side: const BorderSide(color: CoinedColors.lilacRing),
-                  foregroundColor: CoinedColors.violetText,
-                ),
-                onPressed: locked ? null : _addPerson,
-                child: const Text(
-                  '+ Add',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                ),
-              ),
-          ],
-        ),
-        SectionLabel(
-          '2 · Tap ${_who == me ? 'your' : '${_name(_who)}\'s'} items',
-        ),
-        CoinedCard(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              for (var i = 0; i < bill.items.length; i++) _itemRow(i, locked),
-            ],
-          ),
-        ),
+        _whosIn(locked),
         const Padding(
-          padding: EdgeInsets.fromLTRB(4, 8, 4, 0),
-          child: Text(
-            'Tap again to take it off. Ticking two or three people shares the '
-            'item equally. Items with a quantity can be split by units.',
-            style: CoinedText.label,
-          ),
-        ),
-        if (bill.charges.any((c) => !c.included)) ...[
-          const SectionLabel('Tax & charges'),
-          CoinedCard(
-            padding: EdgeInsets.zero,
-            child: Column(
+          padding: EdgeInsets.fromLTRB(4, 14, 4, 8),
+          child: Text.rich(
+            TextSpan(
               children: [
-                for (final c in bill.charges.where((c) => !c.included))
-                  ListTile(
-                    title: Text(c.label, style: CoinedText.subheading),
-                    subtitle: Text(
-                      _ruleText(c.rule),
-                      style: CoinedText.bodySoft,
-                    ),
-                    trailing: Text(
-                      '${formatRupees(c.amountPaise, decimals: c.amountPaise % 100 != 0)} ›',
-                      style: CoinedText.body.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: CoinedColors.violetText,
-                      ),
-                    ),
-                    onTap: locked ? null : () => _chargeRule(c),
+                TextSpan(text: 'Everything starts as '),
+                TextSpan(
+                  text: 'yours',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: CoinedColors.ink,
                   ),
+                ),
+                TextSpan(
+                  text:
+                      '. Tap a name on an item to add them. Two or three '
+                      'names share it equally.',
+                ),
               ],
             ),
+            style: CoinedText.bodySoft,
           ),
+        ),
+        for (var i = 0; i < bill.items.length; i++) ...[
+          _itemCard(i, locked),
+          const SizedBox(height: 10),
         ],
+        if (charges.isNotEmpty) _chargesRow(charges, locked),
       ],
     );
   }
 
-  Widget _personChip(String p) {
-    final on = p == _who;
-    return Semantics(
-      selected: on,
-      button: true,
-      child: GestureDetector(
-        onTap: () => setState(() => _who = p),
-        child: Container(
-          height: 48,
-          padding: const EdgeInsets.fromLTRB(6, 0, 16, 0),
-          decoration: BoxDecoration(
-            color: on ? CoinedColors.violet : CoinedColors.white,
-            borderRadius: BorderRadius.circular(999),
-            boxShadow: on ? CoinedShadow.glow : CoinedShadow.card,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Your own avatar is violet too: ring it so it shows on the
-              // selected (violet) chip.
-              on && p == me ? _avatar(p, 36, ring: true) : _avatar(p, 36),
-              const SizedBox(width: 8),
-              Text(
-                _name(p),
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: on ? CoinedColors.white : CoinedColors.ink,
+  /// EVEN / EXACT / ITEMS. Only ITEMS is built in this test app.
+  Widget _modeToggle() {
+    Widget seg(String label, bool on) => Expanded(
+      child: Semantics(
+        inMutuallyExclusiveGroup: true,
+        checked: on,
+        button: true,
+        child: GestureDetector(
+          onTap: on
+              ? null
+              : () => ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Even and exact are coined.\'s splits today; this test '
+                      'app has split by items only.',
+                    ),
+                  ),
                 ),
+          child: Container(
+            height: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? CoinedColors.violet : null,
+              borderRadius: BorderRadius.circular(999),
+              boxShadow: on ? CoinedShadow.glow : null,
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                letterSpacing: 0.5,
+                fontWeight: on ? FontWeight.w800 : FontWeight.w700,
+                color: on ? CoinedColors.white : CoinedColors.inkSoft,
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: CoinedColors.lilacTint,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        children: [
+          seg('EVEN', false),
+          const SizedBox(width: 4),
+          seg('EXACT', false),
+          const SizedBox(width: 4),
+          seg('ITEMS', true),
+        ],
+      ),
+    );
   }
 
-  Widget _itemRow(int i, bool locked) {
+  Widget _whosIn(bool locked) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      const Padding(
+        padding: EdgeInsets.only(right: 4),
+        child: Text(
+          'WHO\'S IN',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.5,
+            color: CoinedColors.inkSoft,
+          ),
+        ),
+      ),
+      for (final p in _people)
+        Semantics(
+          button: p != me && !locked,
+          label: p == me ? 'You' : '${_name(p)}. Tap to take off the split.',
+          excludeSemantics: true,
+          child: GestureDetector(
+            onTap: p == me || locked ? null : () => _removePerson(p),
+            child: Container(
+              height: 36,
+              padding: const EdgeInsets.fromLTRB(4, 0, 12, 0),
+              decoration: BoxDecoration(
+                color: CoinedColors.white,
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: CoinedShadow.card,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _avatar(p, 28),
+                  const SizedBox(width: 6),
+                  Text(
+                    _name(p),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: CoinedColors.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      if (!locked && _people.length <= LedgerStore.friends.length)
+        Semantics(
+          button: true,
+          label: 'Add a person',
+          excludeSemantics: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: _addPerson,
+            child: CustomPaint(
+              painter: _DashedPill(),
+              // Sized by its label (13 px text + 13 px padding = 44 dp);
+              // an alignment would stretch it across the row.
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 44),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 13,
+                ),
+                child: const Text(
+                  '+ Add',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: CoinedColors.violetText,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+
+  /// "Yours", "Riya's", "Shared ÷ 3 · ₹60 each", "No one yet. Tap a name.",
+  /// "1 of 3 still to give out", "You 1 (₹160) · Riya 2 (₹320)". The bool
+  /// says the item still needs someone.
+  (String, bool) _note(int i) {
     final item = bill.items[i];
     final w = _assign[i];
     final ids = [
       for (final p in _people)
         if ((w[p] ?? 0) > 0) p,
     ];
-    final mine = (w[_who] ?? 0) > 0;
-    final byUnits = item.qty > 1 && w.values.any((u) => u > 1);
-    final who = ids.isEmpty
-        ? 'Not assigned yet'
-        : byUnits
-        ? ids.map((p) => '${_name(p)} ${w[p]}').join(' + ')
-        : ids.length == _people.length && _people.length > 1
-        ? 'Everyone · ${formatRupees(item.amountPaise ~/ ids.length)} each'
-        : ids.map(_name).join(' + ');
+    if (item.qty > 1) {
+      final used = ids.fold(0, (s, p) => s + w[p]!);
+      if (used < item.qty) {
+        return ('${item.qty - used} of ${item.qty} still to give out', true);
+      }
+      return (
+        ids
+            .map(
+              (p) =>
+                  '${_name(p)} ${w[p]} '
+                  '(${formatRupees(item.amountPaise * w[p]! ~/ item.qty)})',
+            )
+            .join(' · '),
+        false,
+      );
+    }
+    if (ids.isEmpty) return ('No one yet. Tap a name.', true);
+    if (ids.length == 1) {
+      return (ids.single == me ? 'Yours' : '${_name(ids.single)}\'s', false);
+    }
+    final each = (item.amountPaise + ids.length ~/ 2) ~/ ids.length;
+    return ('Shared ÷ ${ids.length} · ${formatRupees(each)} each', false);
+  }
+
+  Widget _itemCard(int i, bool locked) {
+    final item = bill.items[i];
+    final (note, needs) = _note(i);
     return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
-        color: mine ? CoinedColors.selectedFill : null,
-        border: i == 0
-            ? null
-            : const Border(top: BorderSide(color: CoinedColors.line)),
+        color: CoinedColors.white,
+        borderRadius: BorderRadius.circular(CoinedRadius.md),
+        border: needs
+            ? Border.all(color: CoinedColors.warningText, width: 2)
+            : null,
+        boxShadow: needs ? null : CoinedShadow.card,
       ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: item.name),
+                      if (item.qty > 1)
+                        TextSpan(
+                          text:
+                              ' × ${item.qty} · '
+                              '${formatRupees(item.amountPaise ~/ item.qty)} each',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w500,
+                            color: CoinedColors.inkSoft,
+                          ),
+                        ),
+                    ],
+                  ),
+                  style: CoinedText.subheading,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                formatRupees(item.amountPaise),
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: CoinedColors.ink,
+                ),
+              ),
+            ],
+          ),
+          if (item.qty > 1) _unitRows(i, locked) else _chips(i, locked),
+          const SizedBox(height: 8),
+          Text(
+            note,
+            style: TextStyle(
+              fontSize: 12,
+              height: 16 / 12,
+              fontWeight: needs ? FontWeight.w700 : FontWeight.w400,
+              color: needs ? CoinedColors.warningText : CoinedColors.inkSoft,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A plain item: one chip per person, equal width, tap to add or remove.
+  Widget _chips(int i, bool locked) {
+    final w = _assign[i];
+    final item = bill.items[i];
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Semantics(
+        container: true,
+        label: 'Who had ${item.name}',
+        child: Row(
+          children: [
+            for (final p in _people) ...[
+              Expanded(child: _chip(i, p, (w[p] ?? 0) > 0, locked)),
+              if (p != _people.last) const SizedBox(width: 8),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(int i, String p, bool on, bool locked) {
+    final (bg, fg) = personColors(p);
+    final isMe = p == me;
+    return Semantics(
+      button: true,
+      toggled: on,
+      label: _name(p),
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: locked ? null : () => _toggle(i, p),
+        child: Container(
+          height: 44,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            color: on ? (isMe ? CoinedColors.violet : bg) : CoinedColors.white,
+            borderRadius: BorderRadius.circular(999),
+            border: on
+                ? (isMe
+                      ? null
+                      : Border.all(color: CoinedColors.violet, width: 2))
+                : Border.all(color: CoinedColors.lilac, width: 1.5),
+            boxShadow: on && isMe ? CoinedShadow.glow : null,
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '${on ? '✓ ' : ''}${_name(p)}',
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: on
+                    ? (isMe ? CoinedColors.white : fg)
+                    : CoinedColors.inkSoft,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// A quantity item: a − / + row per person.
+  Widget _unitRows(int i, bool locked) {
+    final w = _assign[i];
+    final item = bill.items[i];
+    final used = _people.fold(0, (s, p) => s + (w[p] ?? 0));
+    Widget step(String label, String text, VoidCallback? onTap) => Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 24,
+        child: Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: const BoxDecoration(
+            color: CoinedColors.lilacTint,
+            shape: BoxShape.circle,
+          ),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: onTap == null
+                  ? CoinedColors.lilacRing
+                  : CoinedColors.violetText,
+            ),
+          ),
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Semantics(
+        container: true,
+        label: 'How many ${item.name} each',
+        child: Column(
+          children: [
+            for (final p in _people)
+              Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                decoration: BoxDecoration(
+                  border: p == _people.first
+                      ? null
+                      : const Border(top: BorderSide(color: CoinedColors.line)),
+                ),
+                child: Row(
+                  children: [
+                    _avatar(p, 28),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(_name(p), style: CoinedText.subheading),
+                    ),
+                    step(
+                      'One less for ${_name(p)}',
+                      '−',
+                      !locked && (w[p] ?? 0) > 0 ? () => _step(i, p, -1) : null,
+                    ),
+                    SizedBox(
+                      width: 28,
+                      child: Text(
+                        '${w[p] ?? 0}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: CoinedColors.ink,
+                        ),
+                      ),
+                    ),
+                    step(
+                      'One more for ${_name(p)}',
+                      '+',
+                      !locked && used < item.qty ? () => _step(i, p, 1) : null,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chargesRow(List<TxnCharge> charges, bool locked) {
+    final sum = charges.fold(0, (s, c) => s + c.amountPaise);
+    final rules = charges.map((c) => c.rule).toSet();
+    final how = rules.length > 1
+        ? 'Each charge has its own rule'
+        : switch (rules.single) {
+            ShareRule.proportional => 'Shared by what each person had',
+            ShareRule.equal => 'Shared equally',
+            ShareRule.payer => 'Paid by you',
+          };
+    return Material(
+      color: CoinedColors.white,
+      borderRadius: BorderRadius.circular(CoinedRadius.md),
       child: InkWell(
-        onTap: locked ? null : () => _toggle(i),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        borderRadius: BorderRadius.circular(CoinedRadius.md),
+        onTap: locked ? null : _charges,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
             children: [
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: mine ? CoinedColors.violet : CoinedColors.white,
-                  borderRadius: BorderRadius.circular(7),
-                  border: mine
-                      ? null
-                      : Border.all(color: CoinedColors.lilacRing, width: 2),
-                ),
-                child: mine
-                    ? const Icon(
-                        Icons.check_rounded,
-                        size: 18,
-                        color: CoinedColors.white,
-                      )
-                    : null,
-              ),
-              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(text: item.name),
-                          if (item.qty > 1)
-                            TextSpan(
-                              text: ' × ${item.qty}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w500,
-                                color: CoinedColors.inkSoft,
-                              ),
-                            ),
-                        ],
-                      ),
+                    Text(
+                      'Tax & charges · ${formatRupees(sum)}',
                       style: CoinedText.subheading,
                     ),
                     Text(
-                      who,
-                      style: TextStyle(
+                      how,
+                      style: const TextStyle(
                         fontSize: 12,
-                        height: 16 / 12,
-                        color: ids.isEmpty
-                            ? CoinedColors.warningText
-                            : CoinedColors.inkSoft,
-                        fontWeight: ids.isEmpty
-                            ? FontWeight.w700
-                            : FontWeight.w400,
+                        color: CoinedColors.inkSoft,
                       ),
                     ),
-                    if (item.qty > 1 && !locked)
-                      GestureDetector(
-                        onTap: () => _units(i),
-                        child: const Padding(
-                          padding: EdgeInsets.only(top: 4),
-                          child: Text(
-                            'Split by units',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: CoinedColors.violetText,
-                            ),
-                          ),
-                        ),
-                      ),
                   ],
                 ),
               ),
-              SizedBox(
-                width: 24.0 + 18 * (ids.length.clamp(1, 4) - 1),
-                height: 24,
-                child: Stack(
-                  children: [
-                    for (var k = 0; k < ids.length && k < 4; k++)
-                      Positioned(
-                        left: 18.0 * k,
-                        child: _avatar(ids[k], 24, ring: true),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 60,
-                child: Text(
-                  formatRupees(item.amountPaise),
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    fontSize: 15,
+              if (!locked)
+                const Text(
+                  'Change ›',
+                  style: TextStyle(
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
+                    color: CoinedColors.violetText,
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -674,16 +779,23 @@ class _SplitScreenState extends State<SplitScreen> {
   }
 
   Widget _summaryBar(SplitResult r, bool locked) {
-    final others = [
+    final owes = [
       for (final s in r.shares)
-        if (s.personId != me) s,
+        if (s.personId != me && s.totalPaise != 0)
+          '${_name(s.personId)} owes you ${formatRupees(s.totalPaise)}',
     ];
-    final status = !r.complete
-        ? '${formatRupees(r.unassignedPaise)} not assigned · '
-              '${r.unassignedCount} item${r.unassignedCount == 1 ? '' : 's'}'
-        : others.isEmpty
-        ? 'All assigned · add a person to split with'
-        : 'All assigned · ${others.map((s) => '${_name(s.personId)} owes ${formatRupees(s.totalPaise)}').join(', ')}';
+    final (status, color) = !r.complete
+        ? (
+            '${formatRupees(r.unassignedPaise)} has no one yet · '
+                '${r.unassignedCount} item${r.unassignedCount == 1 ? '' : 's'}',
+            CoinedColors.warningText,
+          )
+        : !r.hasOthers
+        ? (
+            'All yours so far. Tap a name on an item to add someone.',
+            CoinedColors.inkSoft,
+          )
+        : (owes.join(' · '), CoinedColors.successText);
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       decoration: const BoxDecoration(
@@ -711,7 +823,9 @@ class _SplitScreenState extends State<SplitScreen> {
                       vertical: 6,
                     ),
                     decoration: BoxDecoration(
-                      color: CoinedColors.lilacTint,
+                      color: s.totalPaise != 0
+                          ? CoinedColors.lilacTint
+                          : CoinedColors.selectedFill,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
@@ -723,9 +837,12 @@ class _SplitScreenState extends State<SplitScreen> {
                             fit: BoxFit.scaleDown,
                             child: Text(
                               formatRupees(s.totalPaise),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
+                                color: s.totalPaise != 0
+                                    ? CoinedColors.ink
+                                    : CoinedColors.inkSoft,
                               ),
                             ),
                           ),
@@ -743,31 +860,13 @@ class _SplitScreenState extends State<SplitScreen> {
             status,
             style: CoinedText.body.copyWith(
               fontWeight: FontWeight.w600,
-              color: r.complete
-                  ? CoinedColors.successText
-                  : CoinedColors.warningText,
+              color: color,
             ),
           ),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              if (!r.complete) ...[
-                Expanded(
-                  child: CoinedButton(
-                    label: 'Rest is mine',
-                    primary: false,
-                    onPressed: locked ? null : _restIsMine,
-                  ),
-                ),
-                const SizedBox(width: 10),
-              ],
-              Expanded(
-                child: CoinedButton(
-                  label: 'Save split',
-                  onPressed: r.complete && !locked ? _save : null,
-                ),
-              ),
-            ],
+          CoinedButton(
+            label: 'Save split',
+            onPressed: r.valid && !locked ? _save : null,
           ),
         ],
       ),
@@ -780,3 +879,29 @@ String _ruleText(ShareRule r) => switch (r) {
   ShareRule.equal => 'Equally',
   ShareRule.payer => 'Only me',
 };
+
+/// The dashed outline of the "+ Add" pill.
+class _DashedPill extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = CoinedColors.lilacRing
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Offset.zero & size,
+          Radius.circular(size.height / 2),
+        ),
+      );
+    for (final m in path.computeMetrics()) {
+      for (var d = 0.0; d < m.length; d += 8) {
+        canvas.drawPath(m.extractPath(d, d + 4), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedPill old) => false;
+}

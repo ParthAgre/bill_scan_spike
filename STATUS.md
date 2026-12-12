@@ -235,3 +235,12 @@ _Last updated 2026-12-04 13:05 IST._
   - Tests: 72 pass.
 - **Phone font size:** with a large system font, the nav label "Transactions" wrapped onto two lines. It now shrinks to fit on one line. The "Which payment?" list (two candidates) was not shown on the emulator; there's no matching photo there. It is covered by tests.
 
+
+## coined. preview: split form v3 (12 Dec 2026)
+
+- **From** the owner's updated canvas (split form v3, `MainV2`) and their Claude Code prompt for coined. The prompt is written for the coined. repo; this test app never touches coined., so v3 is built in the preview here. The prompt's database parts (migration, `split_shares`, settlements) belong in coined. and are not built.
+- **Screen** (`split_screen.dart`): everything starts as yours; name chips on each item; − / + per person on quantity items; a note line under each item (amber ring when an item or unit has no one); WHO'S IN with a dashed + Add; Tax & charges · Change ›; the pinned bar with each total (zero greyed), the status line and Save split (off until valid). "Edit items", "Rest is mine" and the old "pick a person" are gone, as in v3.
+- **Maths** (`split_math.dart`): the spec's rules, in whole paise. Leftover paise go payer first, then in order; charges in proportion use largest remainder; any final difference goes to the payer, against the **amount paid**. One choice the spec leaves open, taken from the design's prototype: while an item has no one, its part of the charges is held back rather than loaded onto the others.
+- **Also:** Riya and Kabir have the design's colours (lilac, peach); the hash had given both peach.
+- **Checked on the emulator:** the all-yours default (₹552 bill: "All yours so far…", Save off); the valid 3-way split (Chai Kona: ₹396 / ₹506 / ₹484, Save on); an item with no one (₹396 / ₹242 / ₹484, "₹240 has no one yet · 1 item"); 2 of 3 coffees given out ("1 of 3 still to give out"); the charges sheet. Tests: 77 pass.
+- **Not checked on the phone:** it was disconnected.

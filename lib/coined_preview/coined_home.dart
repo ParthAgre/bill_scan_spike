@@ -60,7 +60,7 @@ class TxnRow extends StatelessWidget {
     if (bill != null && split != null) {
       line =
           '${bill.items.length} bill items · your share '
-          '${formatRupees(splitShares(bill, split).of(me).totalPaise)}';
+          '${formatRupees(splitShares(bill, split, totalPaise: txn.amountPaise).of(me).totalPaise)}';
     } else if (bill != null) {
       line = '${bill.items.length} bill items · ${txn.category}';
     } else if (!chip) {
@@ -549,7 +549,7 @@ class _SplitsScreenState extends State<SplitsScreen> {
     for (final t in await LedgerStore.instance.load()) {
       final s = t.split, b = t.bill;
       if (s == null || b == null) continue;
-      final r = splitShares(b, s);
+      final r = splitShares(b, s, totalPaise: t.amountPaise);
       for (final sh in r.shares) {
         if (sh.personId == me || s.settled.contains(sh.personId)) continue;
         owes[sh.personId] = (owes[sh.personId] ?? 0) + sh.totalPaise;

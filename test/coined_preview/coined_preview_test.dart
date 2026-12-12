@@ -165,10 +165,31 @@ void main() {
       expect(r.of('riya').itemCount, 3);
     });
 
-    test('shares always add up to the bill; leftover paise go to you', () {
+    test('the design\'s default: everything yours, Save off', () {
+      final t = chaiKona();
+      final allMine = TxnSplit(
+        people: [me],
+        assign: [
+          for (final i in t.bill!.items) {me: i.qty},
+        ],
+      );
+      final r = splitShares(t.bill!, allMine, totalPaise: 138600);
+      expect(r.of(me).totalPaise, 138600);
+      expect(r.complete, isTrue);
+      expect(r.valid, isFalse); // nobody else on the bill
+      // Riya added but given nothing: still not valid.
+      final r2 = splitShares(
+        t.bill!,
+        TxnSplit(people: [me, 'riya'], assign: allMine.assign),
+      );
+      expect(r2.of('riya').totalPaise, 0);
+      expect(r2.valid, isFalse);
+    });
+
+    test('shared ÷ 3 with leftover paise: payer first, then in order', () {
       final b = TxnBill(
         readAt: DateTime(2026),
-        items: [TxnItem(name: 'Pizza', amountPaise: 100000)],
+        items: [TxnItem(name: 'Pizza', amountPaise: 100100)], // ₹1,001
         charges: [TxnCharge(label: 'GST', amountPaise: 5000)],
       );
       final s = TxnSplit(
@@ -178,14 +199,50 @@ void main() {
         ],
       );
       final r = splitShares(b, s);
-      expect(r.of('riya').totalPaise, 35000);
-      expect(r.of(me).totalPaise, 35000);
-      expect(r.shares.fold(0, (a, x) => a + x.totalPaise), 105000);
-      b.items.single.amountPaise = 100100; // ₹1,001 by three
-      final r2 = splitShares(b, s);
-      expect(r2.of('riya').totalPaise, 35033);
-      expect(r2.of(me).totalPaise, 35034);
-      expect(r2.shares.fold(0, (a, x) => a + x.totalPaise), 105100);
+      // 100100 ÷ 3 = 33366 r 2: you and Riya get a paisa each.
+      expect([for (final x in r.shares) x.itemsPaise], [33367, 33367, 33366]);
+      // GST by largest remainder: 1667 + 1667 + 1666 = 5000.
+      expect([for (final x in r.shares) x.chargesPaise], [1667, 1667, 1666]);
+      expect(r.shares.fold(0, (a, x) => a + x.totalPaise), 105100);
+      expect(r.valid, isTrue);
+    });
+
+    test('an item with no one blocks Save', () {
+      final t = chaiKona();
+      t.split!.assign[0] = {};
+      final r = splitShares(t.bill!, t.split!);
+      expect(r.valid, isFalse);
+      expect(r.unassignedPaise, 24000);
+      // The sandwich's part of the charges is kept back, not loaded onto
+      // the others: Riya has 220 of 1260 items, so 10% charges = ₹22.
+      expect(r.of('riya').totalPaise, 22000 + 2200);
+      expect(r.of(me).totalPaise, 39600); // no leftover to you yet
+    });
+
+    test('a quantity item with 2 of 3 units given out blocks Save', () {
+      final t = chaiKona();
+      t.split!.assign[1] = {'riya': 1, 'kabir': 1};
+      final r = splitShares(t.bill!, t.split!);
+      expect(r.valid, isFalse);
+      expect(r.unassignedCount, 1);
+      expect(r.unassignedPaise, 16000);
+      expect(r.of('riya').itemsPaise, 24000 + 16000 + 6000);
+    });
+
+    test('a negative discount is shared too, and the sum still holds', () {
+      final t = chaiKona();
+      t.bill!.charges.add(TxnCharge(label: 'Discount', amountPaise: -10000));
+      final r = splitShares(t.bill!, t.split!, totalPaise: 128600);
+      // Riya had 460 of 1260: −₹36.50 of the discount (largest remainder).
+      expect(r.of('riya').totalPaise, 50600 - 3651);
+      expect(r.shares.fold(0, (a, x) => a + x.totalPaise), 128600);
+    });
+
+    test('the payment differs from the bill: the difference is yours', () {
+      final t = chaiKona();
+      final r = splitShares(t.bill!, t.split!, totalPaise: 140000);
+      expect(r.of('riya').totalPaise, 50600);
+      expect(r.of(me).totalPaise, 39600 + 1400);
     });
 
     test('by units: 1 of 3 coffees', () {
